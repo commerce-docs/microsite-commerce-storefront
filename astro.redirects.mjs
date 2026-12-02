@@ -81,7 +81,6 @@ export function generateRedirects(basePath) {
         // ========= DROP-INS REDIRECTS =========
         '/dropins/all/installing': `${basePath}/dropins/all/quick-start`,
         '/dropins/all/anatomy': `${basePath}/dropins/all/introduction`,
-        '/dropins/all/enriching': `${basePath}/merchants/get-started/enrichment`,
         '/dropins/all/experimenting': `${basePath}/merchants/get-started/experiments`,
         '/dropins/all/localizing': `${basePath}/dropins/all/labeling`,
         '/dropins/all/eventbus': `${basePath}/dropins/all/events`,
@@ -242,7 +241,6 @@ export function generateRedirects(basePath) {
 
         // Content customizations redirects (get-started → content-customizations)
         '/merchants/get-started/content-customizations': `${basePath}/merchants/content-customizations`,
-        '/merchants/get-started/enrichment': `${basePath}/merchants/content-customizations/enrichment`,
         '/merchants/get-started/experiments': `${basePath}/merchants/content-customizations/experiments`,
         '/merchants/get-started/terms-and-conditions': `${basePath}/merchants/content-customizations/terms-and-conditions`,
         '/merchants/terms-and-conditions': `${basePath}/merchants/get-started/terms-and-conditions`,
