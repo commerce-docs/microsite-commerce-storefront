@@ -42,6 +42,12 @@ RequisitionListActionPayload
 
 See [`RequisitionListActionPayload`](#requisitionlistactionpayload) for full type definition.
 
+In the export and print alpha, a CSV failure passes
+`{ action: 'export', type: 'error', context: 'requisitionList' }` to the header's
+`onAlert` callback. If no callback is supplied, the header emits
+`requisitionList/alert` with that payload. Print warnings and failures appear
+inline; there is no print-completion or download-success event.
+
 #### Example
 
 ```js
@@ -56,6 +62,11 @@ events.on('requisitionList/alert', (payload) => {
 ### `requisitionList/data` (emits and listens)
 
 Triggered when data is available or changes. It emits and listens for updates to a single requisition list.
+
+Full-list CSV export and printing do not emit this event or replace the screen
+page. Page-mode loading emits it after configurable enrichment and before
+supplemental product merging. Await `loadRequisitionListData` for the fully
+enriched result.
 
 #### Event payload
 
@@ -142,7 +153,7 @@ Used in: [`requisitionList/alert`](#requisitionlistalert-emits-and-listens).
 
 ```ts
 interface RequisitionListActionPayload {
-  action: 'add' | 'delete' | 'update' | 'move' | 'moveToList' | 'copyToList' | 'create' | 'import';
+  action: 'add' | 'delete' | 'update' | 'move' | 'moveToList' | 'copyToList' | 'create' | 'import' | 'export';
   type: 'success' | 'error';
   context: 'product' | 'requisitionList';
   skus?: string[];    // for product-related actions
