@@ -65,21 +65,24 @@ When the setting is `false`, none of these controls appear.
 ## Export and print
 
 <Aside type="note" title="Preview feature">
-  The behavior below describes `2.1.0-preview-20261126103129-7696915`, not a stable release
+  This section describes preview `2.1.0-preview-20261126103129-7696915`. It is not a stable release
   announcement. Validate the preview with your storefront before release.
 </Aside>
 
-The owner-view header shows **Export** and **Print** when `items_count` is greater
-than zero. These actions are not provided by the recipient-facing shared-list
-containers. Each action loads every list page, regardless of the current page
-or selection. Loading does not replace the on-screen list or change quantities.
-The action label stays unchanged while the action is busy, with inline status
-feedback. Repeated clicks on an active action do not start another operation.
+The header shows **Export** and **Print** to the list owner when `items_count` is
+greater than zero. The shared-list containers for recipients do not include these
+actions.
+
+- **Scope:** Each action loads every list page, regardless of the current page or
+  selection.
+- **Screen state:** Loading does not replace the on-screen list or change quantities.
+- **Busy state:** The action label stays the same, and an inline status shows
+  progress. Repeated clicks do not start another operation.
 
 ### CSV export
 
-Select **Export** to download a file named from the list name, with unsafe
-filename characters replaced. An empty or unusable name falls back to
+Select **Export** to download a CSV file. The filename comes from the list name,
+with unsafe characters replaced. If the name is empty or unusable, the filename is
 `requisition-list.csv`.
 
 The CSV uses UTF-8 without a byte-order mark, comma-separated fields, CRLF line
@@ -93,20 +96,20 @@ office-paper,2
 office-paper,0
 ```
 
-Export uses the stored line SKU, not a newly resolved variant SKU. Product names,
-options, images, prices, and subtotals are excluded. This is a SKU-and-quantity
-interchange file, matching Magento Luma's export columns, not a pricing report.
-CSV headers are not translated.
+Export uses the stored line SKU, not a newly resolved variant SKU. The file
+excludes product names, options, images, prices, and subtotals. It is a
+SKU-and-quantity interchange file that matches the Magento Luma export columns.
+It is not a pricing report. CSV headers are not translated.
 
-Fields containing commas, quotes, whitespace, or line breaks are quoted, and
-embedded quotes are doubled. Following Magento's export behavior, values
-starting with `=`, `+`, or `-` receive a leading space.
+Fields that contain commas, quotes, whitespace, or line breaks are quoted, and
+embedded quotes are doubled. To match Magento export behavior, values that start
+with `=`, `+`, or `-` receive a leading space.
 
 <Aside type="caution" title="Opening CSV files in spreadsheets">
-  The leading-space rule is only a partial formula mitigation. Values beginning with `@` or
-  whitespace are not additionally prefixed, and CSV quoting alone does not prevent formula
-  interpretation. Treat exported data as untrusted and import SKU columns as text when opening files
-  in spreadsheet software.
+  The leading space only partly protects against formula injection. Values that begin with `@` or
+  whitespace do not receive the extra space, and CSV quoting alone does not prevent spreadsheets
+  from reading a value as a formula. Treat exported data as untrusted. When you open the file in
+  spreadsheet software, import SKU columns as text.
 </Aside>
 
 ### Printed content and pricing
@@ -115,12 +118,13 @@ Select **Print** to prepare the full list and open the browser print dialog.
 The print layout includes the list name and optional description, item count,
 numbered rows, product names, images or placeholders, SKUs, selected options,
 stock status, quantities, prices, and subtotals. A resolved configured SKU takes
-precedence over the stored SKU; an empty configured SKU falls back to the stored
-SKU.
+precedence over the stored SKU. If the configured SKU is empty, the stored SKU
+appears instead.
 
 Print uses the same price renderer, currency formatting, discount presentation,
-and quantity-based subtotal rules as the screen. It reloads data before printing,
-so amounts can differ from a screen page that has not been refreshed.
+and quantity-based subtotal rules as the screen. Because it reloads data before
+printing, printed amounts can differ from a screen page that has not been
+refreshed.
 
 <Aside type="caution" title="Interim pricing limitations">
   Shared rendering does not establish authoritative pricing or Luma monetary parity. Bundle prices
@@ -130,46 +134,57 @@ so amounts can differ from a screen page that has not been refreshed.
   amount. These are existing screen rules, not new pricing guarantees.
 </Aside>
 
-An inline warning appears when supplemental product or configurable data could
-not be resolved. Printing can continue with that warning. A load without
-warnings does not prove that the pricing limitations above are resolved.
+An inline warning appears when supplemental product or configurable data cannot
+be resolved. Printing can continue with that warning. A load without warnings
+does not mean that the pricing limitations above are resolved.
 
 The browser controls paper size, margins, printer selection, PDF destinations,
 and browser-generated headers and footers. The drop-in does not create a PDF
-directly or report whether the buyer printed or cancelled.
+directly or report whether the buyer printed or canceled.
 
 ### Loading, cancellation, and recovery
 
-Both actions reject incomplete full-list retrieval rather than download or print
-a partial list as successful. Errors include failed queries, missing pages,
-changed page or item counts, and a retrieved row count different from
-`items_count`. Deleted or disabled products can prevent complete retrieval;
-these actions do not recover backend-omitted lines. Count checks do not provide
-a consistent snapshot when concurrent changes preserve the counts.
+If full-list retrieval is incomplete, both actions fail instead of downloading or
+printing a partial list. Retrieval fails on any of the following:
 
-Print waits for images using one five-second budget after the layout mounts.
-Failed or timed-out images become text placeholders. This budget does not limit
-list fetching.
+- A failed query
+- A missing page
+- A changed page count or item count
+- A retrieved row count that differs from `items_count`
 
-Temporary print content is removed after the browser reports print completion
-or exit from print media, on preparation failure, or when the list changes or the
-container unmounts. Changing lists or unmounting cancels pending loading and
-discards late results.
+Deleted or disabled products can prevent complete retrieval. These actions do not
+recover lines that the backend omits. Count checks also cannot detect concurrent
+changes that leave the counts unchanged, so they do not guarantee a consistent
+snapshot.
 
-If print completion remains pending for 60 seconds after full-list loading,
-**Reset print operation** becomes available. Close the native dialog before
-selecting reset. Reset explicitly cancels and cleans up the operation; the delay
-never automatically removes print content, retries, or reports success. Browsers
-do not reliably confirm whether the native dialog has closed.
+After the print layout mounts, Print waits up to five seconds in total for images.
+Images that fail or time out become text placeholders. This limit does not apply
+to list fetching.
+
+The drop-in removes temporary print content when any of the following occurs:
+
+- The browser reports print completion or exit from print media.
+- Print preparation fails.
+- The list changes or the container unmounts.
+
+Changing lists or unmounting also cancels pending loading and discards late
+results.
+
+Browsers do not reliably report when the native print dialog closes. If print
+completion is still pending 60 seconds after full-list loading, **Reset print
+operation** becomes available. Close the native dialog before you select **Reset print operation**.
+Reset cancels and cleans up the operation. The delay alone never removes print
+content, retries, or reports success.
 
 ### Host print styles
 
 The drop-in mounts `.requisition-list-print-root` directly under `document.body`,
-outside the normal list view, and adds `requisition-list-printing` to the body
+separate from the normal list view, and adds `requisition-list-printing` to the body
 during printing. It hides its own normal controls in print media. Your storefront
-must hide unrelated host content without hiding the body or print root.
+must hide unrelated page content without hiding the body or the print root.
 
-For a host whose header, main, and footer are direct body children:
+The following example works when `header`, `main`, and `footer` are direct
+children of `body`:
 
 ```css
 @media print {
@@ -181,25 +196,28 @@ For a host whose header, main, and footer are direct body children:
 }
 ```
 
-Adapt these selectors for custom host structures. Ordinary browser printing
-outside **Print** does not retrieve the full list.
+Adapt these selectors to your page structure. Printing with the browser's own
+print command, instead of **Print**, does not retrieve the full list.
 
-Before release, validate long lists, repeated table headings, oversized rows,
-image placeholders, dialog cancellation, recovery and retry, and PDF and
-screen-reader accessibility across your supported browsers. Automated lifecycle
-tests do not establish native print or PDF acceptance.
+Before release, validate the following in each supported browser:
+
+- Long lists, repeated table headings, and oversized rows
+- Image placeholders
+- Dialog cancellation, recovery, and retry
+- PDF and screen-reader accessibility
+
+Automated lifecycle tests do not confirm native print or PDF output.
 
 ### Catalog adapters and localization
 
 `RequisitionListView` passes its `getProductData` and
-`enrichConfigurableProducts` adapters to the header for full-list printing. When
-rendering the header separately, supply the same adapters to keep product and
-price context aligned. Adapters must return only prices authorized for the
-current customer, store, and currency. Existing one-argument adapters remain
-supported; an optional second argument supplies cancellation and warning context.
-An API that ignores cancellation can continue its request, but its late result
-is discarded.
+`enrichConfigurableProducts` adapters to the header for full-list printing. To keep product and price context aligned when you render the header separately, supply the same adapters. Adapters must return only prices authorized for the
+current customer, store, and currency.
 
-See [Full-list loading](/dropins-b2b/requisition-list/functions/#loadrequisitionlistdata)
-for adapter behavior and [Dictionary](/dropins-b2b/requisition-list/dictionary/#export-and-print-keys)
-for translated labels, statuses, warnings, recovery instructions, and print text.
+Existing one-argument adapters remain supported. An optional second argument
+supplies cancellation and warning context. If an adapter's API ignores
+cancellation, its request can continue, but the drop-in discards the late result.
+
+- **Adapter behavior:** See [`loadRequisitionListData`](/dropins-b2b/requisition-list/functions/#loadrequisitionlistdata).
+- **Translated labels, statuses, warnings, recovery instructions, and print text:**
+  See [Export and print keys](/dropins-b2b/requisition-list/dictionary/#export-and-print-keys).

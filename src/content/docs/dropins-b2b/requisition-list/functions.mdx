@@ -13,7 +13,7 @@ import TableWrapper from '@components/TableWrapper.astro';
 import Link from '@components/Link.astro';
 import { Aside } from '@astrojs/starlight/components';
 
-The Requisition List drop-in provides API functions for managing lists and their items. Use them to create and update lists, manage products, share lists with company colleagues, and share public lists by email or link.
+The Requisition List drop-in provides API functions for managing lists and their items. Use them to create and update lists, manage products, share lists with company coworkers, and share public lists by email or link.
 
 <TableWrapper nowrap={[0]}>
 
@@ -50,7 +50,7 @@ The Requisition List drop-in provides API functions for managing lists and their
 ## getAllRequisitionListItems
 
 Loads every item page of a signed-in customer's own requisition list. The
-export/print preview exposes this raw helper for CSV preparation.
+export and print preview uses this raw helper to prepare CSV exports.
 
 ```ts
 getAllRequisitionListItems(
@@ -60,35 +60,42 @@ getAllRequisitionListItems(
 ): Promise<RequisitionList>
 ```
 
-Pages are fetched sequentially in groups of 100. The returned `items` contains
-all retrieved lines in query order, including repeated SKUs and zero quantities.
-`page_info` remains the server pagination metadata, not a synthetic merged page.
-The helper does not resolve configured variants or fetch supplemental catalog
-products. CSV export uses the stored SKU on each line.
+The helper fetches pages of 100 items, one page at a time. The returned `items`
+array contains all retrieved lines in query order, including repeated SKUs and
+zero quantities. `page_info` keeps the server pagination metadata. It does not
+describe a merged page. The helper does not resolve configured variants or fetch
+supplemental catalog products. CSV export uses the stored SKU on each line.
 
-Invalid UIDs, query failures, missing pages, invalid or changing pagination,
-changing item counts, and a final row count different from `items_count` reject
-the operation. It never returns a successful partial list. A backend that omits
-deleted or disabled products can therefore prevent export or printing.
+The operation rejects in any of the following cases:
+
+- The UID is invalid.
+- A query fails or a page is missing.
+- Pagination is invalid or changes during loading.
+- The item count changes during loading.
+- The final row count differs from `items_count`.
+
+The helper never returns a partial list as a success. As a result, a backend that
+omits deleted or disabled products can prevent export or printing.
 
 ### Events and cancellation
 
-Does not emit `requisitionList/data` or update screen pagination or selection.
-The optional signal cancels loading and prevents further pages from being
-requested. Cancellation rejects the promise.
+The helper does not emit `requisitionList/data` or update screen pagination or
+selection. The optional signal cancels loading and stops further page requests.
+Cancellation rejects the promise.
 
 The progress callback receives `{ stage: 'list', completed, total, unit: 'pages' }`.
-`total` is initially `null` until the first page returns.
+`total` is `null` until the first page returns.
 
 <Aside type="note" title="Count checks are not a snapshot">
-  Concurrent edits that preserve the counts can go undetected. A consistent snapshot and recovery of
-  backend-omitted products require backend support.
+  Concurrent edits that leave the counts unchanged can go undetected. A consistent snapshot and
+  recovery of products that the backend omits both require backend support.
 </Aside>
 
 ## loadRequisitionListData
 
-Loads a page or complete owner list and returns `{ list, warnings }`. Full-list
-printing uses this API in the export/print preview.
+Loads one page or the complete list for the list owner, and returns
+`{ list, warnings }`. In the export and print preview, full-list printing uses
+this API.
 
 ```ts
 loadRequisitionListData(
@@ -99,17 +106,17 @@ loadRequisitionListData(
 
 <TableWrapper nowrap={[0]}>
 
-| Option                       | Type                   | Req?         | Description                                                                                                                        |
-| ---------------------------- | ---------------------- | ------------ | ---------------------------------------------------------------------------------------------------------------------------------- |
-| `mode`                       | `'all'` or `'page'`    | Yes          | Loads all item pages or one screen page.                                                                                           |
-| `currentPage`                | `number`               | In page mode | Page number to fetch.                                                                                                              |
-| `pageSize`                   | `number`               | In page mode | Number of items on the requested page. Full-list mode uses pages of 100.                                                           |
-| `getProductData`             | `ProductDataLoader`    | No           | Receives stored SKUs and optional loading context, and returns supplemental products. Omission skips supplemental product merging. |
-| `enrichConfigurableProducts` | `ConfigurableEnricher` | No           | Receives items and optional loading context, and returns items with configured products. Overrides the built-in resolver.          |
-| `skipConfigurables`          | `boolean`              | No           | Trusts already-enriched configured products instead of resolving them again. Those prices must already be current and authorized.  |
-| `signal`                     | `AbortSignal`          | No           | Cancels pending work and discards late adapter results.                                                                            |
-| `onProgress`                 | `function`             | No           | Receives `{ stage, completed, total, unit }`.                                                                                      |
-| `onWarning`                  | `function`             | No           | Receives each structured supplemental-data warning, also included in the returned `warnings`.                                      |
+| Option                       | Type                   | Req?         | Description                                                                                                                             |
+| ---------------------------- | ---------------------- | ------------ | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `mode`                       | `'all'` or `'page'`    | Yes          | Loads all item pages or one screen page.                                                                                                |
+| `currentPage`                | `number`               | In page mode | Page number to fetch.                                                                                                                   |
+| `pageSize`                   | `number`               | In page mode | Number of items on the requested page. Full-list mode uses pages of 100.                                                                |
+| `getProductData`             | `ProductDataLoader`    | No           | Receives stored SKUs and optional loading context, and returns supplemental products. If omitted, supplemental products are not merged. |
+| `enrichConfigurableProducts` | `ConfigurableEnricher` | No           | Receives items and optional loading context, and returns items with configured products. Overrides the built-in resolver.               |
+| `skipConfigurables`          | `boolean`              | No           | Trusts already-enriched configured products instead of resolving them again. Those prices must already be current and authorized.       |
+| `signal`                     | `AbortSignal`          | No           | Cancels pending work and discards late adapter results.                                                                                 |
+| `onProgress`                 | `function`             | No           | Receives `{ stage, completed, total, unit }`.                                                                                           |
+| `onWarning`                  | `function`             | No           | Receives each structured supplemental-data warning, also included in the returned `warnings`.                                           |
 
 </TableWrapper>
 
@@ -130,38 +137,37 @@ Product lookups run sequentially in batches of 50 unique stored SKUs.
 Deduplicating lookups does not merge list lines. The built-in configurable
 resolver batches parent lookups by 50 SKUs and allows at most four simultaneous
 variant refinements. Custom adapters can impose their own request limits.
-Returned configured products are matched by line UID; custom enrichment cannot
+Returned configured products are matched by line UID, so custom enrichment cannot
 remove or reorder list lines.
 
 ### Returns and warnings
 
 Page mode returns `null` for a missing list. Full-list failures reject instead of
-returning partial success. Supplemental failures preserve retrieved lines and
-successful enrichment, with warnings containing `stage`, `code`, `itemUids`,
-and `skus`.
+returning a partial result. Supplemental failures keep the retrieved lines and any
+successful enrichment, and add warnings. Each warning contains `stage`, `code`,
+`itemUids`, and `skus`.
 
 Warning stages are `products` and `configurables`. Codes are `request-failed`,
 `data-unavailable`, `price-unavailable`, and `invalid-enrichment`. A warning
-describes unavailable data, not a proven permissions restriction.
+reports unavailable data. It does not prove a permissions restriction.
 
 Progress stages are `list` (pages), `configurables` (lines), and `products`
-(batches). Stage completion can include failed supplemental requests; inspect
-the returned warnings. Await the promise for loading completion rather than
-assuming a global progress percentage or print-ready event.
+(batches). A completed stage can include failed supplemental requests, so inspect
+the returned warnings. To detect loading completion, await the promise. Do not
+rely on a global progress percentage or a print-ready event.
 
 The loader does not calculate totals, render missing prices, load images, or
-open the print dialog. See
-[Printed content and pricing](/dropins-b2b/requisition-list/containers/requisition-list-header/#printed-content-and-pricing)
-for the renderer's interim limitations.
+open the print dialog. For the renderer's interim limitations, see
+[Printed content and pricing](/dropins-b2b/requisition-list/containers/requisition-list-header/#printed-content-and-pricing).
 
 ### Events and cancellation
 
 Full-list mode does not emit `requisitionList/data` or change the screen.
-Page mode retains the list-data event after configurable enrichment and before
-supplemental product merging; await the loading promise for complete enrichment.
-Cancellation rejects rather than returns warnings or successful partial data.
-An adapter that ignores its signal can continue in flight, but its late result
-is discarded and subsequent work is not scheduled.
+Page mode still emits the list-data event, after configurable enrichment and
+before supplemental product merging. To get fully enriched data, await the
+loading promise. Cancellation rejects the promise instead of returning warnings
+or partial data. An adapter that ignores its signal can keep running, but the
+drop-in discards its late result and schedules no further work.
 
 ## enrichRequisitionList
 
@@ -178,12 +184,12 @@ enrichRequisitionList(
 `EnrichListOptions` accepts the adapters, `skipConfigurables`, cancellation,
 progress, and warning options described under
 [`loadRequisitionListData`](#loadrequisitionlistdata), without `mode`,
-`currentPage`, or `pageSize`. Returns `{ list, warnings }`, preserves line order
-and identity, and does not emit list-data events itself.
+`currentPage`, or `pageSize`. The function returns `{ list, warnings }`,
+preserves line order and identity, and does not emit list-data events.
 
 <Aside type="note" title="Preview APIs">
-  The three loading APIs above are documented against `2.1.0-preview-20261126103129-7696915`. This
-  documentation does not announce a stable release.
+  The three loading APIs above describe preview `2.1.0-preview-20261126103129-7696915`. They are not
+  yet available in a stable release.
 </Aside>
 
 ## addProductsToRequisitionList
@@ -420,7 +426,7 @@ const getRequisitionLists = async (
 | ------------------- | -------- | ---- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `currentPage`       | `number` | No   | The page number for pagination (1-indexed). Used to navigate through multiple pages of requisition lists.                                                                                                                               |
 | `pageSize`          | `number` | No   | The number of requisition lists to return per page. Controls how many lists appear on each page.                                                                                                                                        |
-| `listItemsPageSize` | `number` | No   | Sets how many items are loaded per list in each GraphQL request. The default is `100`. If a list has more than 100 items, additional requests are automatically made so users (like on a PDP “already on list” view) can see all items. |
+| `listItemsPageSize` | `number` | No   | Sets how many items are loaded per list in each GraphQL request. The default is `100`. If a list has more than 100 items, additional requests are automatically made so users (like on a PDP "already on list" view) can see all items. |
 
 </TableWrapper>
 
@@ -644,7 +650,7 @@ const getSharedRequisitionList = async (
 
 | Parameter                    | Type                                 | Req? | Description                                                                                |
 | ---------------------------- | ------------------------------------ | ---- | ------------------------------------------------------------------------------------------ |
-| `token`                      | `string`                             | Yes  | The share token from the URL (e.g. from `?requisition_id=<token>`).                        |
+| `token`                      | `string`                             | Yes  | The share token from the URL (for example, from `?requisition_id=<token>`).                |
 | `currentPage`                | `number`                             | No   | The page number for pagination (1-indexed). Defaults to page 1 if not specified.           |
 | `pageSize`                   | `number`                             | No   | The number of items to return per page.                                                    |
 | `enrichConfigurableProducts` | `(items: Item[]) => Promise<Item[]>` | No   | Optional function to enrich configurable product items with variant data before returning. |
@@ -678,9 +684,9 @@ const importSharedRequisitionList = async (
 
 <TableWrapper nowrap={[0,1]}>
 
-| Parameter | Type     | Req? | Description                                                                   |
-| --------- | -------- | ---- | ----------------------------------------------------------------------------- |
-| `token`   | `string` | Yes  | The share token extracted from the URL (e.g. from `?requisition_id=<token>`). |
+| Parameter | Type     | Req? | Description                                                                           |
+| --------- | -------- | ---- | ------------------------------------------------------------------------------------- |
+| `token`   | `string` | Yes  | The share token extracted from the URL (for example, from `?requisition_id=<token>`). |
 
 </TableWrapper>
 
@@ -935,11 +941,11 @@ if (userErrors.length > 0) {
 
 ## Data Models
 
-The following data models are used by functions in this drop-in.
+Functions in this drop-in use the following data models.
 
 ### RequisitionList
 
-The `RequisitionList` object is returned by the following functions: [`addProductsToRequisitionList`](#addproductstorequisitionlist), [`createRequisitionList`](#createrequisitionlist), [`deleteRequisitionList`](#deleterequisitionlist), [`deleteRequisitionListItems`](#deleterequisitionlistitems), [`getRequisitionList`](#getrequisitionlist), [`getRequisitionLists`](#getrequisitionlists), [`updateRequisitionList`](#updaterequisitionlist), [`updateRequisitionListItems`](#updaterequisitionlistitems), [`moveItemsBetweenRequisitionLists`](#moveitemsbetweenrequisitionlists), [`copyItemsBetweenRequisitionLists`](#copyitemsbetweenrequisitionlists).
+The following functions return the `RequisitionList` object: [`addProductsToRequisitionList`](#addproductstorequisitionlist), [`createRequisitionList`](#createrequisitionlist), [`deleteRequisitionList`](#deleterequisitionlist), [`deleteRequisitionListItems`](#deleterequisitionlistitems), [`getRequisitionList`](#getrequisitionlist), [`getRequisitionLists`](#getrequisitionlists), [`updateRequisitionList`](#updaterequisitionlist), [`updateRequisitionListItems`](#updaterequisitionlistitems), [`moveItemsBetweenRequisitionLists`](#moveitemsbetweenrequisitionlists), [`copyItemsBetweenRequisitionLists`](#copyitemsbetweenrequisitionlists).
 
 ```ts
 interface RequisitionList {
@@ -956,7 +962,7 @@ interface RequisitionList {
 
 ### StoreConfig
 
-The `StoreConfig` object is returned by the following functions: [`getStoreConfig`](#getstoreconfig).
+The [`getStoreConfig`](#getstoreconfig) function returns the `StoreConfig` object.
 
 ```ts
 interface StoreConfig {
