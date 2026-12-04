@@ -187,8 +187,8 @@ progress, and warning options described under
 `currentPage`, or `pageSize`. The function returns `{ list, warnings }`,
 preserves line order and identity, and does not emit list-data events.
 
-<Aside type="note" title="Preview APIs">
-  The three loading APIs above describe preview `2.1.0-preview-20261126103129-7696915`. They are not
+<Aside type="note" title="Alpha APIs">
+  The three loading APIs above describe alpha `2.1.0-alpha-20261202114453-c0546a1`. They are not
   yet available in a stable release.
 </Aside>
 
@@ -356,7 +356,8 @@ Resolves the selected variants for configurable product items in a requisition l
 
 ```ts
 const enrichConfigurableProducts = async (
-  items: Item[]
+  items: Item[],
+  context?: ListLoadContext
 ): Promise<Item[]>
 ```
 
@@ -365,8 +366,14 @@ const enrichConfigurableProducts = async (
 | Parameter | Type     | Req? | Description                                                                          |
 | --------- | -------- | ---- | ------------------------------------------------------------------------------------ |
 | `items`   | `Item[]` | Yes  | The requisition list items to enrich. Non-configurable items are returned unchanged. |
+| `context` | `ListLoadContext` | No | Optional cancellation, progress, and warning callbacks. See [`loadRequisitionListData`](#loadrequisitionlistdata). |
 
 </TableWrapper>
+
+The built-in resolver matches selected option labels to Catalog Service option
+IDs, then calls `refineProduct` for the selected variant. Parent lookups use
+batches of 50 SKUs, with at most four concurrent variant refinements.
+Unresolved data produces structured warnings; cancellation rejects the promise.
 
 ### Events
 
@@ -385,7 +392,8 @@ const getRequisitionList = async (
   requisitionListID: string,
   currentPage?: number,
   pageSize?: number,
-  enrichConfigurableProducts?: (items: Item[]) => Promise<Item[]>
+  enrichConfigurableProducts?: ConfigurableEnricher,
+  context?: ListLoadContext
 ): Promise<RequisitionList | null>
 ```
 
@@ -393,10 +401,11 @@ const getRequisitionList = async (
 
 | Parameter                    | Type            | Req? | Description                                                                                          |
 | ---------------------------- | --------------- | ---- | ---------------------------------------------------------------------------------------------------- |
-| `requisitionListID`          | `string`        | Yes  | The unique identifier for the requisition list to retrieve. Returns the list metadata and all items. |
+| `requisitionListID`          | `string`        | Yes  | The unique identifier for the requisition list to retrieve. Returns the list metadata and requested item page. |
 | `currentPage`                | `number`        | No   | The page number for pagination (1-indexed). Defaults to page 1 if not specified.                     |
 | `pageSize`                   | `number`        | No   | The number of items to return per page. Controls pagination of the requisition list items.           |
-| `enrichConfigurableProducts` | `items: Item[]` | No   | See function signature above                                                                         |
+| `enrichConfigurableProducts` | `ConfigurableEnricher` | No | Overrides the built-in configurable resolver. Receives items and optional loading context. |
+| `context` | `ListLoadContext` | No | Optional cancellation, progress, and warning callbacks. See [`loadRequisitionListData`](#loadrequisitionlistdata). |
 
 </TableWrapper>
 
