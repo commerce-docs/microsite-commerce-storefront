@@ -71,7 +71,7 @@ export function navigation(topics, rows, migrated) {
     const row = byUrl.get(normalize(value));
     return row && migrated.has(row.file) ? row.devsite : `${exl}/${normalize(value)}/`;
   };
-  const label = (value) => value.replace(/\[/g, '\\[').replace(/\]/g, '\\]');
+  const label = (value) => value.replace(/\\/g, '\\\\').replace(/\[/g, '\\[').replace(/\]/g, '\\]');
   const link = (title, value) => `[${label(title)}](${href(value)})`;
   const lines = ['- pathPrefix:', '    - /commerce/storefront/', '', '- pages:', '    - [Storefront](index.md)',
     ...topics.map((topic) => `    - ${link(topic.label, topic.link)}`), '', '- subPages:', '    - [Storefront](index.md)'];
