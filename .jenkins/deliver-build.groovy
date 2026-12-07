@@ -9,6 +9,6 @@
 
 micrositeBuildDeliverPipeline(
     repoName: 'microsite-commerce-storefront',
-    dockerImage: 'node:jod',
+    dockerImage: 'node:krypton',
     pnpmVersion: '10.6.5'
 )
