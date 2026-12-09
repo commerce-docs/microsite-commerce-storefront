@@ -661,21 +661,25 @@ For implementation details, see the <Link href="https://github.com/adobe-rnd/aem
 
 ### Keep HTML out of JSON-LD
 
-For BYOM and AEM Commerce Prerender, use plain text in JSON-LD text properties, including product `description` values and any custom `FAQPage` answer `text`. Keep paragraphs, lists, emphasis, and links in the visible HTML body, not in JSON-LD strings. This is guidance for the Edge Delivery Services publishing workflow, not a restriction in JSON-LD syntax.
+Use plain text for JSON-LD text properties when publishing through BYOM and AEM Commerce Prerender. This includes product `description` values and answer `text` values in custom `FAQPage` structured data. Keep paragraphs, lists, emphasis, and links in the visible HTML body, not in JSON-LD strings. This recommendation applies to the Edge Delivery Services publishing workflow. JSON-LD syntax itself does not prohibit HTML in strings.
 
-JSON-LD is embedded in a `<script type="application/ld+json">` element. Although the browser doesn't execute that data as JavaScript, the HTML parser still recognizes a literal `</script>` sequence as the end of the element. Untrusted content could close the element and inject markup, creating a cross-site scripting (XSS) risk. See the <Link href="https://html.spec.whatwg.org/multipage/scripting.html#restrictions-for-contents-of-script-elements" text="HTML standard's script-content restrictions" />.
+JSON-LD is embedded in a `<script type="application/ld+json">` element. The browser does not execute this data as JavaScript, but its HTML parser still recognizes a literal `</script>` as the element's closing tag. Untrusted content containing this sequence could close the element and inject markup, creating a cross-site scripting (XSS) risk. See the <Link href="https://html.spec.whatwg.org/multipage/scripting.html#restrictions-for-contents-of-script-elements" text="HTML standard's script-content restrictions" />.
 
-Edge Delivery Services processes incoming BYOM HTML rather than serving it unchanged; see the <Link href="https://www.aem.live/developer/byom" text="BYOM source format requirements" />. HTML inside JSON-LD values can be encoded during preview or publication, even when the file in App Builder storage contains literal tags. Treat this protective encoding as expected behavior: change the generated data instead of bypassing publication protections or decoding the published values to restore HTML.
+Edge Delivery Services processes incoming BYOM HTML rather than serving it unchanged. See the <Link href="https://www.aem.live/developer/byom" text="BYOM source format requirements" />. HTML tags inside JSON-LD values can be encoded during preview or publication, even when the file in App Builder storage contains literal tags. Treat this encoding as expected publishing behavior and update the generated JSON-LD to use plain text. Do not bypass publishing protections or decode the published values to restore HTML.
 
 When customizing the renderer:
 
-- Convert rich-text source fields to readable plain text before assigning them to JSON-LD. Preserve word boundaries and the meaning of list items instead of copying HTML or HTML-encoded tags into the value.
-- Render the formatted version, including product and policy links, in the page body so shoppers and crawlers can access it. Keep the structured data consistent with that visible content.
-- Continue using JSON serialization and safe embedding in HTML. Plain-text conversion doesn't replace output escaping.
-- Check the JSON-LD and visible body in both the preview and published page source, not only in App Builder storage.
+- Convert rich-text source fields to readable plain text before assigning them to JSON-LD. Preserve spaces between words and the meaning of list items. Do not copy HTML or HTML-encoded tags into the value.
+- Render the formatted content, including product and policy links, in the page body so shoppers and crawlers can access it. Keep the structured data consistent with the visible content.
+- Continue to serialize the data as JSON and escape it for safe embedding in HTML. Converting content to plain text does not replace output escaping.
+- Check the JSON-LD and visible page content in the source of both preview and published pages, not only in App Builder storage.
 
 <Aside type="note" title="FAQ content belongs in the visible page">
-Google stopped displaying FAQ rich results on May 7, 2026; see the <Link href="https://developers.google.com/search/updates#faq-deprecation" text="FAQ rich-result deprecation notice" />. Keep useful FAQ content and its formatting in the page body. If you retain `FAQPage` structured data for another consumer, use plain-text answers; otherwise, consider removing that schema without removing the visible FAQ. This retirement doesn't apply to other structured data, such as `Product` or `BreadcrumbList`.
+Google stopped displaying FAQ rich results on May 7, 2026. See the <Link href="https://developers.google.com/search/updates#faq-deprecation" text="FAQ rich-result deprecation notice" />.
+
+Keep useful FAQ content and its formatting in the page body. If another system uses your `FAQPage` structured data, retain it and use plain-text answers. Otherwise, consider removing the `FAQPage` structured data, but keep the visible FAQ.
+
+This change does not apply to other structured data, such as `Product` or `BreadcrumbList`.
 </Aside>
 
 ## End-to-end testing
