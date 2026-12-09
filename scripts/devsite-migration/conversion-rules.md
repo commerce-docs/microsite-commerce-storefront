@@ -25,8 +25,8 @@ Prepared for COMDOX-2004 review. No Jira description has been changed.
 | FileTree | Retain the existing fenced tree content. |
 | MDX partial | Inline recursively; reject import cycles. |
 | IFrame | Preserve the current ExL Storybook URL pending the S0 hosting decision. |
-| MDX comments | HTML comments, as requested by the epic. See lint conflict below. |
-| Named anchors | Preserve anchor IDs as HTML to avoid silently breaking deep links. |
+| MDX comments | Markdown comments (`[//]: # "..."`). Inline comments follow their list, paragraph, table, or custom-block slot group, labeled with the entry's bold lead-in or first six words. |
+| Named anchors | Removed. Links to migrated pages map a removed anchor to the following heading's `github-slugger` ID; links to an anchor without a following heading fail closed. |
 
 Coverage is selected from actual imported JSX nodes, not component names inside
 fenced examples. The representative set contains 24 pages covering 28 component
@@ -34,11 +34,10 @@ types, a Mermaid variant, a tier-0 baseline, and the How-tos index.
 
 ## Decisions required before acceptance
 
-- **Devsite lint policy:** The epic requires HTML comments, but the current
-  devsite linter rejects them. It also rejects the HTML needed to preserve
-  existing named anchors. Agree on supported replacements or narrowly scoped
-  exceptions with the devsite owner. The tooling preserves both pending that
-  decision; it does not weaken lint settings.
+- **Devsite lint policy:** Resolved for COMDOX-2015 on 2026-12-09. Comments
+  and named anchors use the mappings above, matching the devsite authoring
+  rules; lint settings are unchanged. Old Experience League fragments for
+  removed anchors land at the top of the redirected page.
 - **Existing prototypes:** The devsite checkout already contains unfinished
   pages with unresolved internal links, imports, and missing metadata. Full
   repository lint/link checks include those pages. They were not rewritten.

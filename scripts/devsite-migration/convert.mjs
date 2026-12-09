@@ -5,6 +5,7 @@ import remarkFrontmatter from 'remark-frontmatter';
 import remarkGfm from 'remark-gfm';
 import remarkStringify from 'remark-stringify';
 import remarkDirective from 'remark-directive';
+import GithubSlugger from 'github-slugger';
 import YAML from 'yaml';
 
 const parser = unified().use(remarkParse).use(remarkGfm).use(remarkMdx).use(remarkFrontmatter).use(remarkDirective);
@@ -16,6 +17,72 @@ export const paragraph = (children) => ({ type: 'paragraph', children });
 export const heading = (value, depth = 2) => ({ type: 'heading', depth, children: [text(value)] });
 export const html = (value) => ({ type: 'html', value });
 export const plain = (node) => node.value ?? (node.children ?? []).map(plain).join('');
+export const comment = (value) => html(`[//]: # "${value.trim().replace(/\s+/g, ' ').replaceAll('\\', '\\\\').replaceAll('"', '\\"')}"`);
+const walk = (node) => [node, ...(node.children ?? []).flatMap(walk)];
+const anchorId = (node) => ['mdxJsxFlowElement', 'mdxJsxTextElement'].includes(node.type) && node.name === 'a'
+  && !node.attributes?.some((attribute) => attribute.name === 'href')
+  ? node.attributes?.find((attribute) => ['id', 'name'].includes(attribute.name))?.value : undefined;
+const anchorIds = (node) => anchorId(node) ? [anchorId(node)] : node.type === 'paragraph'
+  && node.children.every((child) => anchorId(child) || (child.type === 'text' && !child.value.trim())) ? node.children.map(anchorId).filter(Boolean) : [];
+
+// Maps each named anchor to the devsite ID of the heading that directly follows it, or null.
+export function anchorTargets(source) {
+  const tree = parse(source);
+  const metadata = YAML.parse(tree.children.find((node) => node.type === 'yaml')?.value ?? '') ?? {};
+  const slugger = new GithubSlugger();
+  if (metadata.title) slugger.slug(String(metadata.title));
+  const slugs = new Map(walk(tree).filter((node) => node.type === 'heading').map((node) => [node, slugger.slug(plain(node))]));
+  const targets = new Map(walk(tree).map(anchorId).filter(Boolean).map((id) => [id, null]));
+  tree.children.forEach((node, index) => {
+    let next = index + 1;
+    while (tree.children[next] && anchorIds(tree.children[next]).length) next++;
+    if (tree.children[next]?.type === 'heading') for (const id of anchorIds(node)) targets.set(id, slugs.get(tree.children[next]));
+  });
+  return targets;
+}
+
+const slotSpan = (node) => {
+  if (node.type !== 'html' || !/^<(InlineAlert|Tab)\b/.test(node.value)) return 0;
+  return (/\bslots="([^"]*)"/.exec(node.value)?.[1].split(',').length ?? 0) * Number(/\brepeat="(\d+)"/.exec(node.value)?.[1] ?? 1);
+};
+
+function extractNotes(root) {
+  const notes = [];
+  const visit = (node, ancestors) => {
+    for (let index = 0; index < (node.children ?? []).length; index++) {
+      const child = node.children[index];
+      if (child.type !== 'note') { visit(child, [...ancestors, node]); continue; }
+      const [previous, next] = [node.children[index - 1], node.children[index + 1]];
+      if (previous?.type === 'text' && (!next || (next.type === 'text' && /^[\s.,;:!?)]/.test(next.value)))) previous.value = previous.value.trimEnd();
+      node.children.splice(index--, 1);
+      notes.push({ value: child.value, container: [...ancestors, node].reverse().find((entry) => ['listItem', 'tableRow', 'paragraph', 'heading'].includes(entry.type)) });
+    }
+  };
+  visit({ children: [root] }, []);
+  return notes.map(({ value, container }) => {
+    const source = ['listItem', 'tableRow'].includes(container?.type) ? container.children[0] : container;
+    const lead = source?.children?.[0]?.type === 'strong' ? source.children[0] : null;
+    const words = plain(lead ?? source ?? { value: '' }).trim().split(/\s+/).filter(Boolean);
+    const truncated = !lead && words.length > 6;
+    const label = words.slice(0, truncated ? 6 : undefined).join(' ').replace(/[\s.,;:!?]+$/, '') + (truncated ? '...' : '');
+    return comment(label ? `${label}: ${value.trim()}` : value);
+  });
+}
+
+// Inline comments cannot stay mid-sentence, so they follow their block or custom-block slot group.
+function relocateNotes(nodes) {
+  const output = [];
+  let pending = [];
+  let remaining = 0;
+  for (const node of nodes) {
+    const span = slotSpan(node);
+    pending.push(...extractNotes(node));
+    output.push(node);
+    if (span) remaining = span; else if (remaining) remaining--;
+    if (!remaining) { output.push(...pending); pending = []; }
+  }
+  return [...output, ...pending];
+}
 
 export function literal(node, resolve = () => { throw new Error('Manual conversion required for identifier'); }) {
   if (node?.type === 'Literal') return node.value;
@@ -62,8 +129,13 @@ export function convert(source, options = {}) {
   const url = options.rewriteUrl ?? ((value) => value);
   const transform = (nodes) => nodes.flatMap((node) => {
     if (['yaml', 'mdxjsEsm'].includes(node.type)) return [];
+    // Starlight renders unhandled bare text directives, such as the ":1" in "3:1", as literal text.
+    if (node.type === 'textDirective' && !node.children?.length && !Object.keys(node.attributes ?? {}).length) return [text(`:${node.name}`)];
     if (node.type === 'mdxFlowExpression' || node.type === 'mdxTextExpression') {
-      if (/^\s*\/\*[\s\S]*\*\/\s*$/.test(node.value)) return [html(`<!--${node.value.trim().slice(2, -2)}-->`)];
+      if (/^\s*\/\*[\s\S]*\*\/\s*$/.test(node.value)) {
+        const value = node.value.trim().slice(2, -2);
+        return [node.type === 'mdxFlowExpression' ? comment(value) : { type: 'note', value }];
+      }
       return [text(literal(node.data?.estree?.body?.[0]?.expression, resolve))];
     }
     if (node.type === 'containerDirective') {
@@ -89,9 +161,8 @@ export function convert(source, options = {}) {
       }
       if (name === 'a') {
         if (props.href) return [{ type: 'link', url: url(props.href), children: children() }];
-        const anchor = props.id ?? props.name;
-        if (!anchor) throw new Error('Anchor has no href, id or name');
-        return [html(`<a id="${String(anchor).replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;')}"></a>`), ...children()];
+        if (!(props.id ?? props.name)) throw new Error('Anchor has no href, id or name');
+        return children();
       }
       if (name === 'img') return [{ type: 'image', url: (options.image ?? url)(props.src), alt: props.alt ?? '' }];
       if (name === 'br') return [html('\\<br/>')];
@@ -115,7 +186,7 @@ export function convert(source, options = {}) {
     if (node.children) node.children = normalizeLists(node.children, inList || node.type === 'listItem');
     return [node];
   });
-  const content = normalizeLists(transform(tree.children));
+  const content = relocateNotes(normalizeLists(transform(tree.children)));
   const frontmatter = Object.fromEntries(['title', 'description'].filter((key) => metadata[key] !== undefined).map((key) => [key, metadata[key]]));
   const body = [...(options.fragment ? [] : [heading(metadata.title, 1)]), ...content];
   return { metadata: frontmatter, tree: { type: 'root', children: body }, markdown: `---\n${YAML.stringify(frontmatter)}---\n\n${stringify(body)}` };
