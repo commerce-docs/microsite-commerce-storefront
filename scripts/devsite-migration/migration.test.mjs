@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { convert } from './convert.mjs';
+import { anchorTargets, convert } from './convert.mjs';
 import { destinationUrl, exl, navigation, redirectMap, urlRewriter } from './routes.mjs';
 import { convertPage, inventory, legacy, prepareImages, within } from './migrate.mjs';
 import { generateSidebar } from '../../astro.sidebar.mjs';
@@ -38,9 +38,10 @@ Keep this message.
 \`\`\``));
   assert.deepEqual(result.metadata, { title: 'Sample', description: 'A sample page.' });
   assert.match(result.markdown, /# Sample/);
-    assert.match(result.markdown, /<InlineAlert slots="heading, text1, text2" variant="warning" \/>/);
+  assert.match(result.markdown, /<InlineAlert slots="heading, text1, text2" variant="warning" \/>/);
   assert.match(result.markdown, /\[Example\]\(https:\/\/example.com\)/);
-  assert.match(result.markdown, /<!-- Keep this comment. -->/);
+  assert.match(result.markdown, /\[\/\/\]: # "Keep this comment\."/);
+  assert.doesNotMatch(result.markdown, /<!--/);
   assert.match(result.markdown, /```jsx\n<Link href="unchanged" \/>\n```/);
   assert.doesNotMatch(result.markdown, /slug:|sidebar:|import \{/);
 });
@@ -162,10 +163,23 @@ test('real inventory produces 811 redirects and navigation with unlabeled auto-g
   assert.doesNotMatch(config, /undefined/);
 });
 
-test('named anchors retain their ids instead of becoming empty links', () => {
+test('named anchors are removed and mapped to the following heading id', () => {
   const result = convert(document('<a id="configuration"></a>\n\n## Configuration'));
-  assert.match(result.markdown, /<a id="configuration"><\/a>/);
-  assert.doesNotMatch(result.markdown, /\[\]\(\)/);
+  assert.doesNotMatch(result.markdown, /<a |\[\]\(\)/);
+  assert.match(result.markdown, /## Configuration/);
+  const targets = anchorTargets(document('<a id="legacy-id"></a>\n\n## Sample\n\n| Suite |\n| --- |\n| <a id="row-id"></a>October |'));
+  assert.equal(targets.get('legacy-id'), 'sample-1');
+  assert.equal(targets.get('row-id'), null);
+  const rows = [{ file: 'a.mdx', url: '/a/', devsite: 'developers/a.md' }, { file: 'b.mdx', url: '/b/', devsite: 'developers/b.md' }];
+  const rewrite = urlRewriter(rows, new Set(['a.mdx', 'b.mdx']), rows[0], {}, (file, hash) => (file === 'b.mdx' && hash === '#legacy-id' ? '#sample-1' : hash));
+  assert.equal(rewrite('/b/#legacy-id'), './b.md#sample-1');
+});
+
+test('inline comments follow their block, labeled by entry, and escape quotes', () => {
+  const result = convert(document('- **Focus**: Controls regain focus{/* ([#1](https://example.com/1)) */}.\n- Entry with "quotes" and more words here {/* see "x" */}.\n\n<Aside>\nAlert text{/* alert note */}.\n</Aside>\n\nAfter.'));
+  assert.ok(result.markdown.includes('- **Focus**: Controls regain focus.\n- Entry with "quotes" and more words here.\n\n[//]: # "Focus: ([#1](https://example.com/1))"\n\n[//]: # "Entry with \\"quotes\\" and more words...: see \\"x\\""'), result.markdown);
+  assert.ok(result.markdown.indexOf('Alert text.') < result.markdown.indexOf('[//]: # "Alert text: alert note"'));
+  assert.ok(result.markdown.indexOf('[//]: # "Alert text: alert note"') < result.markdown.indexOf('After.'));
 });
 
 test('devsite output avoids autolinks and custom blocks nested inside steps', () => {

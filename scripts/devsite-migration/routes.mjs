@@ -43,7 +43,7 @@ export function redirectMap(rows, legacy, aliases = {}) {
   return [...redirects.values()];
 }
 
-export function urlRewriter(rows, migrated, row, legacy = {}) {
+export function urlRewriter(rows, migrated, row, legacy = {}, anchors = (file, hash) => hash) {
   const byUrl = new Map(rows.filter((entry) => entry.devsite.endsWith('.md')).map((entry) => [normalize(entry.url), entry]));
   const byFile = new Map(rows.map((entry) => [entry.file, entry]));
   return (value) => {
@@ -61,7 +61,7 @@ export function urlRewriter(rows, migrated, row, legacy = {}) {
     const linked = byUrl.get(normalize(url.pathname.replace(new URL(exl).pathname, '')));
     if (!linked || !migrated.has(linked.file)) return url.href;
     const relative = path.posix.relative(path.posix.dirname(row.devsite), linked.devsite);
-    return (relative.startsWith('.') ? relative : './' + relative) + url.search + url.hash;
+    return (relative.startsWith('.') ? relative : './' + relative) + url.search + anchors(linked.file, url.hash);
   };
 }
 
