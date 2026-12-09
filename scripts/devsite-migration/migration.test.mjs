@@ -178,6 +178,8 @@ test('named anchors are removed and mapped to the following heading id', () => {
 });
 
 test('inline comments follow their block, labeled by entry, and escape quotes', () => {
+  assert.match(convert(document('Use 3:1 contrast at 10:30.')).markdown, /Use 3:1 contrast at 10:30\./);
+  assert.throws(() => convert(document('See :badge[New] here.')), /Cannot handle unknown node|Manual conversion/);
   const result = convert(document('- **Focus**: Controls regain focus{/* ([#1](https://example.com/1)) */}.\n- Entry with "quotes" and more words here {/* see "x" */}.\n\n<Aside>\nAlert text{/* alert note */}.\n</Aside>\n\nAfter.'));
   assert.ok(result.markdown.includes('- **Focus**: Controls regain focus.\n- Entry with "quotes" and more words here.\n\n[//]: # "Focus: ([#1](https://example.com/1))"\n\n[//]: # "Entry with \\"quotes\\" and more words...: see \\"x\\""'), result.markdown);
   assert.ok(result.markdown.indexOf('Alert text.') < result.markdown.indexOf('[//]: # "Alert text: alert note"'));

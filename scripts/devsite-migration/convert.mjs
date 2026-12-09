@@ -129,6 +129,8 @@ export function convert(source, options = {}) {
   const url = options.rewriteUrl ?? ((value) => value);
   const transform = (nodes) => nodes.flatMap((node) => {
     if (['yaml', 'mdxjsEsm'].includes(node.type)) return [];
+    // Starlight renders unhandled bare text directives, such as the ":1" in "3:1", as literal text.
+    if (node.type === 'textDirective' && !node.children?.length && !Object.keys(node.attributes ?? {}).length) return [text(`:${node.name}`)];
     if (node.type === 'mdxFlowExpression' || node.type === 'mdxTextExpression') {
       if (/^\s*\/\*[\s\S]*\*\/\s*$/.test(node.value)) {
         const value = node.value.trim().slice(2, -2);
