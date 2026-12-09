@@ -9,7 +9,7 @@ import { parse as csvParse } from 'csv-parse/sync';
 import { chromium } from 'playwright';
 import sharp from 'sharp';
 import YAML from 'yaml';
-import { convert, heading, html, paragraph, parse, plain, stringify, text } from './convert.mjs';
+import { anchorTargets, convert, heading, html, paragraph, parse, plain, stringify, text } from './convert.mjs';
 import { exl, navigation, redirectMap, urlRewriter } from './routes.mjs';
 import { generateSidebar } from '../../astro.sidebar.mjs';
 import { generateRedirects } from '../../astro.redirects.mjs';
@@ -34,6 +34,17 @@ export function within(root, file) {
 
 function readSource(file) {
   return fs.readFileSync(within(sourceRoot, file), 'utf8');
+}
+
+const anchorCache = new Map();
+export function anchorHash(file, hash) {
+  const id = decodeURIComponent(hash.slice(1));
+  if (!id) return hash;
+  if (!anchorCache.has(file)) anchorCache.set(file, anchorTargets(readSource(`src/content/docs/${file}`)));
+  const targets = anchorCache.get(file);
+  if (!targets.has(id)) return hash;
+  if (!targets.get(id)) throw new Error(`Link targets removed anchor #${id} in ${file}, which has no following heading`);
+  return `#${targets.get(id)}`;
 }
 
 export function selectSamples(rows) {
@@ -71,7 +82,7 @@ function importedFile(value, sourceFile) {
 export function convertPage(row, rows, migrated) {
   const assets = new Map();
   const components = new Set();
-  const rewriteUrl = urlRewriter(rows, migrated, row, legacy);
+  const rewriteUrl = urlRewriter(rows, migrated, row, legacy, anchorHash);
   const asset = (value, sourceFile) => {
     if (/^https?:\/\//.test(value)) return value;
     const file = value.startsWith('/') ? `public/${value.split(/[?#]/)[0].replace(/^\/+/, '')}` : importedFile(value, sourceFile);
@@ -81,9 +92,15 @@ export function convertPage(row, rows, migrated) {
     const relative = path.posix.relative(path.posix.dirname(row.devsite), destination);
     return relative.startsWith('.') ? relative : './' + relative;
   };
-  const table = (values) => [{ type: 'table', align: values[0].map(() => null), children: values.map((cells, rowIndex) => ({ type: 'tableRow', children: cells.map((cell) => ({ type: 'tableCell', children: typeof cell === 'object' && cell !== null
-    ? [{ type: 'link', url: rewriteUrl(cell.link), children: [text(cell.text)] }]
-    : [text(rowIndex ? String(cell) : String(cell).replace(/\(code\)|\d+px/g, '').trim())] })) })) }];
+  const table = (values) => [{
+    type: 'table', align: values[0].map(() => null), children: values.map((cells, rowIndex) => ({
+      type: 'tableRow', children: cells.map((cell) => ({
+        type: 'tableCell', children: typeof cell === 'object' && cell !== null
+          ? [{ type: 'link', url: rewriteUrl(cell.link), children: [text(cell.text)] }]
+          : [text(rowIndex ? String(cell) : String(cell).replace(/\(code\)|\d+px/g, '').trim())]
+      }))
+    }))
+  }];
   const active = new Set();
   const render = (sourceFile, fragment = false) => {
     if (active.has(sourceFile)) throw new Error(`Circular partial: ${sourceFile}`);
@@ -148,11 +165,14 @@ export function convertPage(row, rows, migrated) {
           return [paragraph([{ type: 'image', url: typeof props.src === 'object' ? src : asset(src, sourceFile), alt: props.alt }])];
         }
         if (name === 'IFrame') return [html(`<iframe src="${exl}/storybook-static/iframe.html?id=${encodeURIComponent(props.src)}"/>`)];
-        if (name === 'IconGallery') return [{ type: 'list', ordered: false, children:
-          fs.readdirSync(path.join(sourceRoot, 'src/assets/sdk-icons')).filter((file) => file.endsWith('.svg')).sort().map((file) => ({ type: 'listItem', children: [paragraph([
-            { type: 'image', url: asset(`src/assets/sdk-icons/${file}`, sourceFile), alt: file.slice(0, -4) + ' icon' },
-            text(' '), { type: 'inlineCode', value: file.slice(0, -4) },
-          ])] })),
+        if (name === 'IconGallery') return [{
+          type: 'list', ordered: false, children:
+            fs.readdirSync(path.join(sourceRoot, 'src/assets/sdk-icons')).filter((file) => file.endsWith('.svg')).sort().map((file) => ({
+              type: 'listItem', children: [paragraph([
+                { type: 'image', url: asset(`src/assets/sdk-icons/${file}`, sourceFile), alt: file.slice(0, -4) + ' icon' },
+                text(' '), { type: 'inlineCode', value: file.slice(0, -4) },
+              ])]
+            })),
         }];
         throw new Error(`Manual conversion required for <${name}>`);
       },
