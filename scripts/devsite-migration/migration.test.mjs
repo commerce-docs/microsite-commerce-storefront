@@ -137,6 +137,8 @@ test('parity catches missing prose and code without depending on markup or white
   assert.equal(parity(liveText(markup), 'Sample Keep this value Diagram').pass, false);
   assert.throws(() => liveText('<html>Sign in</html>'), /no Starlight/);
   assert.match(markdownText('# Title\n\n<https://example.com/>\n\n<!-- comment -->'), /https:\/\/example.com/);
+  assert.doesNotMatch(markdownText('| A |\n| --- |\n| One\\<br/>Two |'), /br/);
+  assert.match(markdownText('Use `<br/>` here.'), /<br\/>/);
 });
 
 test('redirect checker requires an exact single-hop 301 and a successful destination', async () => {
