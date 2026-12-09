@@ -40,7 +40,8 @@ export function parity(expected, actual, threshold = 0.995) {
 export function markdownText(markdown) {
   const tree = parse(markdown);
   for (const node of walk(tree)) if (node.type === 'table' && node.children[0]?.children.map((cell) => walk(cell).filter((child) => child.type === 'text').map((child) => child.value).join('')).join(' ') === 'Token Value') node.children.shift();
-  return walk(tree).filter((node) => ['text', 'inlineCode', 'code'].includes(node.type)).map((node) => node.value).join(' ');
+  // Escaped `\<br/>` is the devsite table line break, not article text.
+  return walk(tree).filter((node) => ['text', 'inlineCode', 'code'].includes(node.type)).map((node) => node.type === 'text' ? node.value.replaceAll('<br/>', ' ') : node.value).join(' ');
 }
 
 export function liveText(markup) {
