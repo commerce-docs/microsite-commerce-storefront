@@ -130,6 +130,15 @@ test('real component samples convert data-driven options and static previews', (
   assert.throws(() => within(process.cwd(), '../outside.md'), /escapes root/);
 });
 
+test('HTML table column spans keep every value column', () => {
+  const row = { file: 'merchants/blocks/block-tables.mdx', devsite: 'authors/authoring/block-tables.md', url: '/merchants/blocks/block-tables/' };
+  const walk = (node) => [node, ...(node.children ?? []).flatMap(walk)];
+  const tables = walk(convertPage(row, [row], new Set()).tree).filter((node) => node.type === 'table');
+  const table = tables.find((node) => walk(node).some((child) => child.value === 'Enable Item Quantity Update'));
+  assert.equal(table.children[0].children.length, 2);
+  assert.ok(tables.every((entry) => entry.children.every((tableRow) => tableRow.children.length === entry.children[0].children.length)));
+});
+
 test('parity catches missing prose and code without depending on markup or whitespace', () => {
   const markup = '<main><h1>Sample</h1><div class="sl-markdown-content"><p>Keep this <code>value</code><span role="tooltip">Tooltip definition</span>.</p><pre><code>const item = true;</code></pre><img alt="Diagram"/><button>Copy</button></div></main>';
   const markdown = document('# Sample\n\nKeep this `value`.\n\n```javascript\nconst item = true;\n```\n\n![Diagram](./image.png)');
