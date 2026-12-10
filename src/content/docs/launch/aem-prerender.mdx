@@ -12,7 +12,7 @@ import TableWrapper from '@components/TableWrapper.astro';
 import { Steps, Aside } from '@astrojs/starlight/components';
 import Term from '@components/Term.astro';
 
-The AEM Commerce Prerender solution lets your Commerce Storefront, built on <Term>Edge Delivery Services</Term>, serve product page and category listing page HTML to search engines and AI crawlers _before_ JavaScript runs. This can improve SEO rankings and make your product catalog readable by large language models (LLMs) and other AI systems.
+The AEM Commerce Prerender solution lets your Commerce Storefront, built on <Term>Edge Delivery Services</Term>, serve product page and category listing page HTML to search engines and AI crawlers _before_ JavaScript runs. This prerendering can improve SEO rankings and make your product catalog readable by large language models (LLMs) and other AI systems.
 
 ## How it works
 
@@ -658,6 +658,29 @@ The prerender solution provides these customization options:
 </TableWrapper>
 
 For implementation details, see the <Link href="https://github.com/adobe-rnd/aem-commerce-prerender" text="AEM Commerce Prerender repository" />, particularly the `actions/` directory and repository root for templates and configuration files.
+
+### Keep HTML out of JSON-LD
+
+Use plain text for JSON-LD text properties when publishing through BYOM and AEM Commerce Prerender. This includes product `description` values and answer `text` values in custom `FAQPage` structured data. Keep paragraphs, lists, emphasis, and links in the visible HTML body, not in JSON-LD strings. This recommendation applies to the Edge Delivery Services publishing workflow. JSON-LD syntax itself does not prohibit HTML in strings.
+
+JSON-LD is embedded in a `<script type="application/ld+json">` element. The browser does not execute this data as JavaScript, but its HTML parser still recognizes a literal `</script>` as the element's closing tag. Untrusted content containing this sequence could close the element and inject markup, creating a cross-site scripting (XSS) risk. See the <Link href="https://html.spec.whatwg.org/multipage/scripting.html#restrictions-for-contents-of-script-elements" text="HTML standard's script-content restrictions" />.
+
+Edge Delivery Services processes incoming BYOM HTML rather than serving it unchanged. See the <Link href="https://www.aem.live/developer/byom" text="BYOM source format requirements" />. Edge Delivery Services may alter HTML inside JSON-LD values during preview or publication, even when the file in App Builder storage contains literal tags. Treat this encoding as expected publishing behavior and update the generated JSON-LD to use plain text. Do not bypass publishing protections or decode the published values to restore HTML.
+
+When customizing the renderer:
+
+- Convert rich-text source fields to readable plain text before assigning them to JSON-LD. Preserve spaces between words and the meaning of list items. Do not copy HTML or HTML-encoded tags into the value.
+- Render the formatted content, including product and policy links, in the page body so shoppers and crawlers can access it. Keep the structured data consistent with the visible content.
+- Serialize the data as JSON and escape it for safe embedding in HTML, for example by replacing `<` with `\u003c` in the serialized string. Converting content to plain text does not replace output escaping.
+- Check the JSON-LD and visible page content in the source of both preview and published pages, not only in App Builder storage.
+
+<Aside type="note" title="FAQ content belongs in the visible page">
+Google stopped displaying FAQ rich results on May 7, 2026. See the <Link href="https://developers.google.com/search/updates#faq-deprecation" text="FAQ rich-result deprecation notice" />.
+
+Keep useful FAQ content and its formatting in the page body. If another system uses your `FAQPage` structured data, retain it and use plain-text answers. Otherwise, consider removing the `FAQPage` structured data, but keep the visible FAQ.
+
+Google's FAQ rich-result retirement does not apply to other structured data, such as `Product` or `BreadcrumbList`.
+</Aside>
 
 ## End-to-end testing
 
