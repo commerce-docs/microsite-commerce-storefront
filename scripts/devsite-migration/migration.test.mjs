@@ -128,6 +128,10 @@ test('real component samples convert data-driven options and static previews', (
   assert.equal(result.assets.size, 1);
   assert.match(result.markdown, /!\[The SDK Divider/);
   assert.throws(() => within(process.cwd(), '../outside.md'), /escapes root/);
+  const figures = { file: 'dropins-b2b/company-management/company-address-book.mdx', devsite: 'api-reference/dropins-b2b/company-management/company-address-book.md', url: '/dropins-b2b/company-management/company-address-book/' };
+  const screenshots = convertPage(figures, [figures], new Set());
+  assert.equal(screenshots.markdown.match(/!\[(Company Addresses branch|Admin toggles|Address Book Configuration)/g).length, 4);
+  assert.doesNotMatch(screenshots.markdown, /<\/?figure|--shot-h/);
 });
 
 test('HTML table column spans keep every value column', () => {
@@ -193,6 +197,13 @@ test('inline comments follow their block, labeled by entry, and escape quotes', 
   assert.ok(result.markdown.includes('- **Focus**: Controls regain focus.\n- Entry with "quotes" and more words here.\n\n[//]: # "Focus: ([#1](https://example.com/1))"\n\n[//]: # "Entry with \\"quotes\\" and more words...: see \\"x\\""'), result.markdown);
   assert.ok(result.markdown.indexOf('Alert text.') < result.markdown.indexOf('[//]: # "Alert text: alert note"'));
   assert.ok(result.markdown.indexOf('[//]: # "Alert text: alert note"') < result.markdown.indexOf('After.'));
+});
+
+test('fence titles become bold file names; del/ins markers become diffs or highlighted lines', () => {
+  const result = convert(document("```css title=\"styles/styles.css\" del={2-2} ins={3}\n.a {\n  color: red;\n  color: blue;\n\n}\n```\n\n```js showLineNumbers ins={'+':2}\nconst a = 1;\nconst b = 2;\n```"));
+  assert.match(result.markdown, /\*\*styles\/styles\.css\*\*\n\n```diff\n \.a \{\n- {2}color: red;\n\+ {2}color: blue;\n\n \}\n```/);
+  assert.match(result.markdown, /```js-data-line="2" showLineNumbers\n/);
+  assert.throws(() => convert(document('```css del={x}\na\n```')), /Unsupported code line range/);
 });
 
 test('devsite output avoids autolinks and custom blocks nested inside steps', () => {
