@@ -30,6 +30,7 @@ Prepared for COMDOX-2004 review. No Jira description has been changed.
 | IFrame | Preserve the current ExL Storybook URL pending the S0 hosting decision. |
 | MDX comments | Markdown comments (`[//]: # "..."`). Inline comments follow their list, paragraph, table, or custom-block slot group, labeled with the entry's bold lead-in or first six words. |
 | Named anchors | Removed. Links to migrated pages map a removed anchor to the following heading's `github-slugger` ID; links to an anchor without a following heading fail closed. |
+| Hand-written devsite pages | The converter refuses to overwrite them. `--adopt <devsite path>` replaces one explicitly and keeps its devsite-only frontmatter, such as `projectBlocks`, in the manifest for later refreshes. |
 
 Coverage is selected from actual imported JSX nodes, not component names inside
 fenced examples. The representative set contains 24 pages covering 28 component
