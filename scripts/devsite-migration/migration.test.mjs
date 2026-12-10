@@ -208,6 +208,15 @@ test('fence titles become bold file names; del/ins markers become diffs or highl
   assert.throws(() => convert(document('```css del={x}\na\n```')), /Unsupported code line range/);
 });
 
+test('devsite text escapes braces, inline asides become labels, fences get a language, and heading badges keep IDs', () => {
+  const result = convert(document("## Set up rewrite <Badge text=\"SaaS only\" />\n\nUse \\{ a: 1 } here.\n\n| Option | Description |\n| --- | --- |\n| `a` | Old. <Aside type=\"caution\" title=\"Deprecated\">Use `b`.</Aside> |\n\n```\nplain\n```"));
+  assert.match(result.markdown, /## Set up rewrite\n\n\*SaaS only\*/);
+  assert.match(result.markdown, /Use \\\{ a: 1 \} here\./);
+  assert.match(result.markdown, /\| Old\. \*\*Deprecated:\*\* Use `b`\. \|/);
+  assert.doesNotMatch(result.markdown, /InlineAlert/);
+  assert.match(result.markdown, /```text\nplain\n```/);
+});
+
 test('devsite output avoids autolinks and custom blocks nested inside steps', () => {
   const result = convert(document('https://example.com/\n\n1. Step.\n\n   <Aside type="caution">\n   Keep this message.\n   </Aside>'));
   assert.match(result.markdown, /\[https:\/\/example.com\/\]\(https:\/\/example.com\/\)/);
