@@ -59,6 +59,8 @@ test('unknown components, dynamic props and executable expressions fail closed',
   for (const body of ['<Unknown />', '<Link href={process.env.SECRET} />', '{runCode()}']) {
     assert.throws(() => convert(document(body)), /Manual conversion required/);
   }
+  assert.match(convert(document('<Aside type="cool" title="In short">\nKeep this summary.\n</Aside>')).markdown, /variant="info" \/>\n\n### In short/);
+  assert.throws(() => convert(document('<Aside type="wip">\nDraft.\n</Aside>')), /Unsupported Aside type: wip/);
 });
 
 test('static raw imports, templates, exported data and directives convert without execution', () => {

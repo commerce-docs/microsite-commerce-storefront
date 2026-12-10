@@ -178,7 +178,7 @@ export function convert(source, options = {}) {
         const label = props.type ?? 'note';
         const content = [heading(props.title ?? label[0].toUpperCase() + label.slice(1), 3), ...children()];
         const slots = content.map((child, index) => child.type === 'heading' ? 'heading' : child.type === 'code' ? 'code' : index ? `text${index}` : 'text');
-        const variant = { note: 'info', tip: 'info', caution: 'warning', danger: 'error' }[props.type ?? 'note'];
+        const variant = { note: 'info', tip: 'info', cool: 'info', choose: 'info', caution: 'warning', danger: 'error' }[props.type ?? 'note'];
         if (!variant) throw new Error(`Unsupported Aside type: ${props.type}`);
         return [html(`<InlineAlert slots="${slots.join(', ')}" variant="${variant}" />`), ...content];
       }

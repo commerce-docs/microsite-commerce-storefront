@@ -11,7 +11,7 @@ Prepared for COMDOX-2004 review. No Jira description has been changed.
 | Link/ExternalLink | Markdown links; migrated targets use relative `.md` paths. |
 | TableWrapper/HTML tables | Markdown tables; retain header-only authoring tables. Nested HTML tables fail closed. |
 | Steps | Ordered lists. |
-| Aside/directive | InlineAlert with title and content slots. Inside lists, retain the title/content without a nested block. |
+| Aside/directive | InlineAlert with title and content slots. Custom `cool` and `choose` types map to `info`; other custom types fail closed. Inside lists, retain the title/content without a nested block. |
 | Tabs/TabItem | Tab with one grouped content slot per label. Mixed prose/code uses the existing card-panels variant. Tables require manual conversion. |
 | Card/CardGrid/LinkCard | Headings, content, and link lists. |
 | Tasks/Task/TaskSection/Callouts/Checklist | Retain content and list structure; remove decorative wrappers. |
