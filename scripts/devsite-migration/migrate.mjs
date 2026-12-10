@@ -40,6 +40,8 @@ const anchorCache = new Map();
 export function anchorHash(file, hash) {
   const id = decodeURIComponent(hash.slice(1));
   if (!id) return hash;
+  // Starlight's built-in top-of-page anchor has no devsite heading; link to the page itself.
+  if (id === '_top') return '';
   if (!anchorCache.has(file)) anchorCache.set(file, anchorTargets(readSource(`src/content/docs/${file}`)));
   const targets = anchorCache.get(file);
   if (!targets.has(id)) return hash;
@@ -140,6 +142,7 @@ export function convertPage(row, rows, migrated) {
           return [{ type: 'table', align: content[0].children.map(() => null), children: content }];
         }
         if (['Tasks', 'Task', 'TaskSection', 'Callouts', 'FileTree', 'Options', 'Option', 'CardGrid', 'CodeExample', 'Checklist', 'figure'].includes(name) && props.code === undefined) return children();
+        if (name === 'Badge' && node.type === 'mdxJsxFlowElement') return [paragraph([{ type: 'emphasis', children: props.text ? [text(props.text)] : children() }])];
         if (['Term', 'Badge'].includes(name)) return props.text ? [text(props.text)] : children();
         if (name === 'ExternalLink') return [{ type: 'link', url: rewriteUrl(props.href ?? props.link), children: props.text ? [text(props.text)] : children() }];
         if (name === 'Card') return [...(props.title ? [heading(props.title, 3)] : []), ...children()];
@@ -282,6 +285,7 @@ export async function run(command, options) {
   const migrated = new Set([...manifest.pages.map((page) => page.page), ...selected.map((row) => row.file)]);
   const planned = [];
   const errors = [];
+  const diagrams = new Map();
   for (const row of selected) {
     try {
       if (!row.devsite.endsWith('.md')) continue;
@@ -291,6 +295,13 @@ export async function run(command, options) {
       const committed = execFileSync('git', ['show', `${row.sha}:${sourceFile}`], { cwd: sourceRoot, encoding: 'utf8' });
       if (source !== committed) throw new Error('Source differs from inventory sha; regenerate inventory on release');
       const result = await prepareImages(convertPage(row, rows, migrated), row);
+      // Diagram names hash the Mermaid source, but renders are not byte-stable; keep the first PNG for a given source.
+      for (const file of [...result.assets.keys()].filter((name) => name.endsWith('-diagram.png'))) {
+        const existingDiagram = within(path.join(target, 'src/pages'), file);
+        if (!diagrams.has(file) && fs.existsSync(existingDiagram)) diagrams.set(file, fs.readFileSync(existingDiagram));
+        if (diagrams.has(file)) result.assets.set(file, diagrams.get(file));
+        else diagrams.set(file, result.assets.get(file));
+      }
       const output = within(path.join(target, 'src/pages'), row.devsite);
       const previous = manifest.pages.find((entry) => entry.page === row.file);
       const existing = fs.existsSync(output) && fs.statSync(output).size ? fs.readFileSync(output, 'utf8') : null;

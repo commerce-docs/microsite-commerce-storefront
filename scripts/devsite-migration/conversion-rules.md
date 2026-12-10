@@ -18,10 +18,10 @@ Prepared for COMDOX-2004 review. No Jira description has been changed.
 | HTML figure | Retain the image; remove the screenshot styling wrapper. |
 | Options/Option/OptionsTable | Headings/content or data-driven Markdown table. |
 | ColorTokenList | Token/value table; preserve literal values. |
-| Diagram | Static image and caption, or Mermaid PNG plus `.mmd` source. |
+| Diagram | Static image and caption, or Mermaid PNG plus `.mmd` source. A Mermaid PNG that already exists for the same source is reused, because renders are not byte-identical. |
 | ComponentPreview | Copied image with required descriptive alt text. |
 | IconGallery | Icon PNGs and names; retain SVG originals. |
-| Term/Badge | Plain text; omit tooltip definitions and decoration. A badge in a heading moves to an italic line below the heading, so the heading ID matches Starlight's. |
+| Term/Badge | Plain text; omit tooltip definitions and decoration. A badge in a heading moves to an italic line below the heading, so the heading ID matches Starlight's. A badge on its own line becomes an italic paragraph. |
 | Code/CodeInclude/CodeImport/CodeExample | Fenced code resolved from literal text or raw imports. |
 | Code fence metadata | `title` becomes a bold file name above the block. `del` markers become a `diff` block (`-` deleted, `+` inserted); `ins`-only markers become `lang-data-line` highlighting. Invalid line ranges fail closed. Fences without a language get `text`. |
 | Text braces | `{` in text is escaped as `\{`, as the devsite linter requires. |
@@ -30,7 +30,7 @@ Prepared for COMDOX-2004 review. No Jira description has been changed.
 | IFrame | Preserve the current ExL Storybook URL pending the S0 hosting decision. HTML `<iframe>` video embeds keep their `https` source. |
 | HTML headings and `setBasePath()` | `<h1>`–`<h6>` become Markdown headings; `setBasePath("/path/")` links are rewritten from the root-relative path. |
 | MDX comments | Markdown comments (`[//]: # "..."`). Inline comments follow their list, paragraph, table, or custom-block slot group, labeled with the entry's bold lead-in or first six words. |
-| Named anchors | Removed. Links to migrated pages map a removed anchor to the following heading's `github-slugger` ID, or to the enclosing section heading when no heading follows; links to an anchor before any heading fail closed. |
+| Named anchors | Removed. Links to migrated pages map a removed anchor to the following heading's `github-slugger` ID, or to the enclosing section heading when no heading follows; links to an anchor before any heading fail closed. Starlight's `#_top` becomes a link to the page itself. |
 | Hand-written devsite pages | The converter refuses to overwrite them. `--adopt <devsite path>` replaces one explicitly and keeps its devsite-only frontmatter, such as `projectBlocks`, in the manifest for later refreshes. |
 
 Coverage is selected from actual imported JSX nodes, not component names inside

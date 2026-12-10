@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { anchorTargets, convert } from './convert.mjs';
 import { destinationUrl, exl, navigation, redirectMap, urlRewriter } from './routes.mjs';
-import { convertPage, devsiteFrontmatter, inventory, legacy, prepareImages, within } from './migrate.mjs';
+import { anchorHash, convertPage, devsiteFrontmatter, inventory, legacy, prepareImages, within } from './migrate.mjs';
 import { generateSidebar } from '../../astro.sidebar.mjs';
 import { generateRedirects } from '../../astro.redirects.mjs';
 import { checkRedirect, liveText, markdownText, parity } from './check.mjs';
@@ -191,6 +191,7 @@ test('named anchors are removed and mapped to the following heading id', () => {
   const rows = [{ file: 'a.mdx', url: '/a/', devsite: 'developers/a.md' }, { file: 'b.mdx', url: '/b/', devsite: 'developers/b.md' }];
   const rewrite = urlRewriter(rows, new Set(['a.mdx', 'b.mdx']), rows[0], {}, (file, hash) => (file === 'b.mdx' && hash === '#legacy-id' ? '#sample-1' : hash));
   assert.equal(rewrite('/b/#legacy-id'), './b.md#sample-1');
+  assert.equal(anchorHash('reference/index.mdx', '#_top'), '');
 });
 
 test('inline comments follow their block, labeled by entry, and escape quotes', () => {
@@ -234,6 +235,14 @@ test('video pages and tabs with tables convert from real S8 pages', () => {
   assert.match(tabsMarkdown, /### Adobe Commerce Optimizer/);
   assert.doesNotMatch(tabsMarkdown, /<Tab /);
   assert.match(tabsMarkdown, /\| `aep-ims-org-id`/);
+});
+
+test('standalone badges and stray inline nodes stay on their own lines', () => {
+  const row = { file: 'commerce-backend/content-delivery-network.mdx', devsite: 'developers/configuration/content-delivery-network.md', url: '/setup/configuration/content-delivery-network/' };
+  const markdown = convertPage(row, [row], new Set()).markdown;
+  assert.match(markdown, /^# CDN configuration\n\nA CDN is/m);
+  assert.match(markdown, /\n\*PaaS only\*\n/);
+  assert.match(convert(document('Intro.\n\n{"Stray text"}\n\n## Next')).markdown, /\n\nStray text\n\n## Next/);
 });
 
 test('devsite output avoids autolinks and custom blocks nested inside steps', () => {

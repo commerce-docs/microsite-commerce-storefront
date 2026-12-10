@@ -20,6 +20,15 @@ export const html = (value) => ({ type: 'html', value });
 export const plain = (node) => node.value ?? (node.children ?? []).map(plain).join('');
 export const comment = (value) => html(`[//]: # "${value.trim().replace(/\s+/g, ' ').replaceAll('\\', '\\\\').replaceAll('"', '\\"')}"`);
 const walk = (node) => [node, ...(node.children ?? []).flatMap(walk)];
+const phrasing = new Set(['text', 'strong', 'emphasis', 'delete', 'inlineCode', 'link', 'image', 'break']);
+// A single inline node among block nodes makes the serializer print the whole container as one line.
+const wrapPhrasing = (nodes) => nodes.reduce((output, node) => {
+  if (!phrasing.has(node.type)) return [...output, node];
+  const last = output.at(-1);
+  if (last?.wrappedPhrasing) last.children.push(node);
+  else output.push({ type: 'paragraph', children: [node], wrappedPhrasing: true });
+  return output;
+}, []).map(({ wrappedPhrasing, ...node }) => node);
 const lineRanges = (value) => value.replace(/'[^']*':/g, '').replace(/\s/g, '');
 const lineSet = (value) => new Set(lineRanges(value).split(',').flatMap((range) => {
   const [start, end = start] = range.split('-').map(Number);
@@ -233,7 +242,7 @@ export function convert(source, options = {}) {
     if (node.children) node.children = normalizeLists(node.children, inList || node.type === 'listItem');
     return [node];
   });
-  const content = relocateNotes(normalizeLists(transform(tree.children)));
+  const content = wrapPhrasing(relocateNotes(normalizeLists(transform(tree.children))));
   const frontmatter = Object.fromEntries(['title', 'description'].filter((key) => metadata[key] !== undefined).map((key) => [key, metadata[key]]));
   const body = [...(options.fragment ? [] : [heading(metadata.title, 1)]), ...content];
   return { metadata: frontmatter, tree: { type: 'root', children: body }, markdown: `---\n${YAML.stringify(frontmatter)}---\n\n${stringify(body)}` };
