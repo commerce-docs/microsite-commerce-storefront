@@ -128,6 +128,10 @@ test('real component samples convert data-driven options and static previews', (
   assert.equal(result.assets.size, 1);
   assert.match(result.markdown, /!\[The SDK Divider/);
   assert.throws(() => within(process.cwd(), '../outside.md'), /escapes root/);
+  const figures = { file: 'dropins-b2b/company-management/company-address-book.mdx', devsite: 'api-reference/dropins-b2b/company-management/company-address-book.md', url: '/dropins-b2b/company-management/company-address-book/' };
+  const screenshots = convertPage(figures, [figures], new Set());
+  assert.equal(screenshots.markdown.match(/!\[(Company Addresses branch|Admin toggles|Address Book Configuration)/g).length, 4);
+  assert.doesNotMatch(screenshots.markdown, /<\/?figure|--shot-h/);
 });
 
 test('HTML table column spans keep every value column', () => {

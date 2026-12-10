@@ -139,7 +139,7 @@ export function convertPage(row, rows, migrated) {
           if (!content.length || content.some((entry) => !entry.children.length)) throw new Error('HTML table has no readable rows or cells');
           return [{ type: 'table', align: content[0].children.map(() => null), children: content }];
         }
-        if (['Tasks', 'Task', 'TaskSection', 'Callouts', 'FileTree', 'Options', 'Option', 'CardGrid', 'CodeExample', 'Checklist'].includes(name) && props.code === undefined) return children();
+        if (['Tasks', 'Task', 'TaskSection', 'Callouts', 'FileTree', 'Options', 'Option', 'CardGrid', 'CodeExample', 'Checklist', 'figure'].includes(name) && props.code === undefined) return children();
         if (['Term', 'Badge'].includes(name)) return props.text ? [text(props.text)] : children();
         if (name === 'ExternalLink') return [{ type: 'link', url: rewriteUrl(props.href ?? props.link), children: props.text ? [text(props.text)] : children() }];
         if (name === 'Card') return [...(props.title ? [heading(props.title, 3)] : []), ...children()];

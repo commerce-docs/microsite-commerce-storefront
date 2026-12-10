@@ -15,6 +15,7 @@ Prepared for COMDOX-2004 review. No Jira description has been changed.
 | Tabs/TabItem | Tab with one grouped content slot per label. Mixed prose/code uses the existing card-panels variant. Tables require manual conversion. |
 | Card/CardGrid/LinkCard | Headings, content, and link lists. |
 | Tasks/Task/TaskSection/Callouts/Checklist | Retain content and list structure; remove decorative wrappers. |
+| HTML figure | Retain the image; remove the screenshot styling wrapper. |
 | Options/Option/OptionsTable | Headings/content or data-driven Markdown table. |
 | ColorTokenList | Token/value table; preserve literal values. |
 | Diagram | Static image and caption, or Mermaid PNG plus `.mmd` source. |
