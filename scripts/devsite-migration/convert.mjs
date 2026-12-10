@@ -9,7 +9,8 @@ import GithubSlugger from 'github-slugger';
 import YAML from 'yaml';
 
 const parser = unified().use(remarkParse).use(remarkGfm).use(remarkMdx).use(remarkFrontmatter).use(remarkDirective);
-const printer = unified().use(remarkGfm).use(remarkStringify, { bullet: '-', fences: true, listItemIndent: 'one', resourceLink: true });
+// The devsite linter rejects unescaped `{` in text.
+const printer = unified().use(remarkGfm).use(remarkStringify, { bullet: '-', fences: true, listItemIndent: 'one', resourceLink: true, unsafe: [{ character: '{', inConstruct: 'phrasing' }] });
 export const parse = (source) => parser.parse(source);
 export const stringify = (children) => printer.stringify({ type: 'root', children });
 export const text = (value) => ({ type: 'text', value: String(value) });
@@ -176,10 +177,13 @@ export function convert(source, options = {}) {
       if (name === 'Link') return [{ type: 'link', url: url(props.href), children: props.text ? [text(props.text)] : children() }];
       if (name === 'Aside') {
         const label = props.type ?? 'note';
-        const content = [heading(props.title ?? label[0].toUpperCase() + label.slice(1), 3), ...children()];
-        const slots = content.map((child, index) => child.type === 'heading' ? 'heading' : child.type === 'code' ? 'code' : index ? `text${index}` : 'text');
-        const variant = { note: 'info', tip: 'info', caution: 'warning', danger: 'error' }[props.type ?? 'note'];
+        const title = props.title ?? label[0].toUpperCase() + label.slice(1);
+        const variant = { note: 'info', tip: 'info', cool: 'info', choose: 'info', caution: 'warning', danger: 'error' }[props.type ?? 'note'];
         if (!variant) throw new Error(`Unsupported Aside type: ${props.type}`);
+        // InlineAlert is a block; an Aside inside a table cell or paragraph keeps its title as a bold label.
+        if (node.type === 'mdxJsxTextElement') return [{ type: 'strong', children: [text(`${title}:`)] }, text(' '), ...children()];
+        const content = [heading(title, 3), ...children()];
+        const slots = content.map((child, index) => child.type === 'heading' ? 'heading' : child.type === 'code' ? 'code' : index ? `text${index}` : 'text');
         return [html(`<InlineAlert slots="${slots.join(', ')}" variant="${variant}" />`), ...content];
       }
       if (name === 'a') {
@@ -199,7 +203,17 @@ export function convert(source, options = {}) {
       throw new Error(`Manual conversion required for <${name}>`);
     }
     if (node.type === 'code' && /\b(title|del|ins)=/.test(node.meta ?? '')) return codeBlock(node);
+    // Starlight omits heading badges from heading IDs; keep IDs stable by moving the badge text below the heading.
+    const isBadge = (child) => child.type === 'mdxJsxTextElement' && child.name === 'Badge';
+    if (node.type === 'heading' && node.children.some(isBadge)) {
+      const labels = node.children.filter(isBadge).map((badge) => attributes(badge, resolve).text ?? plain(badge));
+      const children = transform(node.children.filter((child) => !isBadge(child)));
+      const last = children.at(-1);
+      if (last?.type === 'text') last.value = last.value.trimEnd();
+      return [{ ...node, children }, paragraph([{ type: 'emphasis', children: [text(labels.join(', '))] }])];
+    }
     const result = { ...node };
+    if (node.type === 'code' && !node.lang) result.lang = 'text';
     if (node.children) result.children = transform(node.children);
     if (['link', 'definition'].includes(node.type)) result.url = url(node.url);
     if (node.type === 'image') result.url = (options.image ?? url)(node.url);

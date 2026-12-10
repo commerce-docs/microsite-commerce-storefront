@@ -11,7 +11,7 @@ Prepared for COMDOX-2004 review. No Jira description has been changed.
 | Link/ExternalLink | Markdown links; migrated targets use relative `.md` paths. |
 | TableWrapper/HTML tables | Markdown tables; retain header-only authoring tables. Nested HTML tables fail closed. |
 | Steps | Ordered lists. |
-| Aside/directive | InlineAlert with title and content slots. Inside lists, retain the title/content without a nested block. |
+| Aside/directive | InlineAlert with title and content slots. Custom `cool` and `choose` types map to `info`; other custom types fail closed. Inside lists, retain the title/content without a nested block. Inside a table cell or paragraph, the title becomes a bold label before the content. |
 | Tabs/TabItem | Tab with one grouped content slot per label. Mixed prose/code uses the existing card-panels variant. Tables require manual conversion. |
 | Card/CardGrid/LinkCard | Headings, content, and link lists. |
 | Tasks/Task/TaskSection/Callouts/Checklist | Retain content and list structure; remove decorative wrappers. |
@@ -21,9 +21,10 @@ Prepared for COMDOX-2004 review. No Jira description has been changed.
 | Diagram | Static image and caption, or Mermaid PNG plus `.mmd` source. |
 | ComponentPreview | Copied image with required descriptive alt text. |
 | IconGallery | Icon PNGs and names; retain SVG originals. |
-| Term/Badge | Plain text; omit tooltip definitions and decoration. |
+| Term/Badge | Plain text; omit tooltip definitions and decoration. A badge in a heading moves to an italic line below the heading, so the heading ID matches Starlight's. |
 | Code/CodeInclude/CodeImport/CodeExample | Fenced code resolved from literal text or raw imports. |
-| Code fence metadata | `title` becomes a bold file name above the block. `del` markers become a `diff` block (`-` deleted, `+` inserted); `ins`-only markers become `lang-data-line` highlighting. Invalid line ranges fail closed. |
+| Code fence metadata | `title` becomes a bold file name above the block. `del` markers become a `diff` block (`-` deleted, `+` inserted); `ins`-only markers become `lang-data-line` highlighting. Invalid line ranges fail closed. Fences without a language get `text`. |
+| Text braces | `{` in text is escaped as `\{`, as the devsite linter requires. |
 | FileTree | Retain the existing fenced tree content. |
 | MDX partial | Inline recursively; reject import cycles. |
 | IFrame | Preserve the current ExL Storybook URL pending the S0 hosting decision. |

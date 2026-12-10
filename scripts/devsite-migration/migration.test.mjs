@@ -59,6 +59,8 @@ test('unknown components, dynamic props and executable expressions fail closed',
   for (const body of ['<Unknown />', '<Link href={process.env.SECRET} />', '{runCode()}']) {
     assert.throws(() => convert(document(body)), /Manual conversion required/);
   }
+  assert.match(convert(document('<Aside type="cool" title="In short">\nKeep this summary.\n</Aside>')).markdown, /variant="info" \/>\n\n### In short/);
+  assert.throws(() => convert(document('<Aside type="wip">\nDraft.\n</Aside>')), /Unsupported Aside type: wip/);
 });
 
 test('static raw imports, templates, exported data and directives convert without execution', () => {
@@ -204,6 +206,15 @@ test('fence titles become bold file names; del/ins markers become diffs or highl
   assert.match(result.markdown, /\*\*styles\/styles\.css\*\*\n\n```diff\n \.a \{\n- {2}color: red;\n\+ {2}color: blue;\n\n \}\n```/);
   assert.match(result.markdown, /```js-data-line="2" showLineNumbers\n/);
   assert.throws(() => convert(document('```css del={x}\na\n```')), /Unsupported code line range/);
+});
+
+test('devsite text escapes braces, inline asides become labels, fences get a language, and heading badges keep IDs', () => {
+  const result = convert(document("## Set up rewrite <Badge text=\"SaaS only\" />\n\nUse \\{ a: 1 } here.\n\n| Option | Description |\n| --- | --- |\n| `a` | Old. <Aside type=\"caution\" title=\"Deprecated\">Use `b`.</Aside> |\n\n```\nplain\n```"));
+  assert.match(result.markdown, /## Set up rewrite\n\n\*SaaS only\*/);
+  assert.match(result.markdown, /Use \\\{ a: 1 \} here\./);
+  assert.match(result.markdown, /\| Old\. \*\*Deprecated:\*\* Use `b`\. \|/);
+  assert.doesNotMatch(result.markdown, /InlineAlert/);
+  assert.match(result.markdown, /```text\nplain\n```/);
 });
 
 test('devsite output avoids autolinks and custom blocks nested inside steps', () => {
