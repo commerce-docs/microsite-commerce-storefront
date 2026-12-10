@@ -3,7 +3,10 @@ import path from 'node:path';
 export const exl = 'https://experienceleague.adobe.com/en/tools/commerce-storefront';
 export const devsite = 'https://developer.adobe.com/commerce/storefront';
 export const normalize = (value) => value.replace(/^\/+|\/+$/g, '');
-export const destinationUrl = (file) => `${devsite}/${file.replace(/(^|\/)index\.md$/, '$1').replace(/\.md$/, '').replace(/\/+$/, '')}/`;
+// The devsite serves index pages only with a trailing slash and other pages only without one; the other form returns 404.
+export const destinationUrl = (file) => /(^|\/)index\.md$/.test(file)
+  ? `${devsite}/${file.replace(/(^|\/)index\.md$/, '$1')}`.replace(/\/*$/, '/')
+  : `${devsite}/${file.replace(/\.md$/, '')}`;
 
 export function resolveLegacy(value, legacy) {
   let url = new URL(value, `${exl}/`);

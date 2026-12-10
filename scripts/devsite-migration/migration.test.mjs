@@ -96,11 +96,13 @@ const rows = [
 test('redirect map flattens legacy chains and preserves fragments', () => {
   const result = redirectMap(rows, { '/old': '/middle#details', '/middle': '/setup/next' });
   assert.equal(result.length, 4);
-  assert.equal(result.find((entry) => entry.from === `${exl}/old/`).to, 'https://developer.adobe.com/commerce/storefront/developers/getting-started/next/#details');
+  assert.equal(result.find((entry) => entry.from === `${exl}/old/`).to, 'https://developer.adobe.com/commerce/storefront/developers/getting-started/next#details');
   assert.throws(() => redirectMap(rows, { '/old': '/middle', '/middle': '/old' }), /cycle/);
   assert.throws(() => redirectMap(rows, { '/old': '/missing' }), /no final page/);
   assert.equal(redirectMap([], { '/superstar': '/' })[0].to, 'https://developer.adobe.com/commerce/storefront/');
   assert.equal(destinationUrl(rows[0].devsite), 'https://developer.adobe.com/commerce/storefront/developers/getting-started/');
+  assert.equal(destinationUrl(rows[1].devsite), 'https://developer.adobe.com/commerce/storefront/developers/getting-started/next');
+  assert.equal(destinationUrl('index.md'), 'https://developer.adobe.com/commerce/storefront/');
 });
 
 test('only migrated links move to devsite, including relative source paths', () => {
