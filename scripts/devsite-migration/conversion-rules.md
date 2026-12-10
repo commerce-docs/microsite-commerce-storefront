@@ -9,7 +9,7 @@ Prepared for COMDOX-2004 review. No Jira description has been changed.
 | Frontmatter | Keep title/description; add H1; remove Starlight-only fields. |
 | Imports/static exports | Resolve known literals without executing source MDX; remove declarations. |
 | Link/ExternalLink | Markdown links; migrated targets use relative `.md` paths. |
-| TableWrapper/HTML tables | Markdown tables; retain header-only authoring tables. Every row is padded to the widest row so no cells are hidden. Nested HTML tables fail closed. |
+| TableWrapper/HTML tables | Markdown tables; retain header-only authoring tables. Every row takes the header row's width, as on ExL: short rows are padded and extra cells are dropped. Nested HTML tables fail closed. |
 | Steps | Ordered lists. |
 | Aside/directive | InlineAlert with title and content slots. A directive label (`:::tip[Title]`) becomes the title. Custom `cool` and `choose` types map to `info`; other custom types fail closed. Inside lists, retain the title/content without a nested block. Inside a table cell or paragraph, the title becomes a bold label before the content. |
 | Tabs/TabItem | Tab with one grouped content slot per label. Mixed prose/code uses the existing card-panels variant. Tabs that contain tables become stacked sections, each headed by its tab label. Inside lists, tabs keep their labels and content without the Tab block. |

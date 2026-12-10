@@ -246,10 +246,13 @@ export function convert(source, options = {}) {
     return [node];
   });
   const content = wrapPhrasing(relocateNotes(normalizeLists(transform(tree.children))));
-  // Renderers hide body cells beyond the header width, so every row gets the widest row's cell count.
+  // Match Starlight/GFM: rows take the header's width, so short rows are padded and extra cells are dropped.
   for (const table of content.flatMap(walk).filter((node) => node.type === 'table')) {
-    const width = Math.max(...table.children.map((row) => row.children.length));
-    for (const row of table.children) while (row.children.length < width) row.children.push({ type: 'tableCell', children: [] });
+    const width = table.children[0].children.length;
+    for (const row of table.children) {
+      row.children.splice(width);
+      while (row.children.length < width) row.children.push({ type: 'tableCell', children: [] });
+    }
     table.align = Array.from({ length: width }, (_, index) => table.align?.[index] ?? null);
   }
   const frontmatter = Object.fromEntries(['title', 'description'].filter((key) => metadata[key] !== undefined).map((key) => [key, metadata[key]]));
