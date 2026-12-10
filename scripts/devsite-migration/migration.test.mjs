@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { anchorTargets, convert } from './convert.mjs';
 import { destinationUrl, exl, navigation, redirectMap, urlRewriter } from './routes.mjs';
-import { convertPage, devsiteFrontmatter, inventory, legacy, prepareImages, within } from './migrate.mjs';
+import { anchorHash, convertPage, devsiteFrontmatter, inventory, legacy, prepareImages, within } from './migrate.mjs';
 import { generateSidebar } from '../../astro.sidebar.mjs';
 import { generateRedirects } from '../../astro.redirects.mjs';
 import { checkRedirect, liveText, markdownText, parity } from './check.mjs';
@@ -96,11 +96,13 @@ const rows = [
 test('redirect map flattens legacy chains and preserves fragments', () => {
   const result = redirectMap(rows, { '/old': '/middle#details', '/middle': '/setup/next' });
   assert.equal(result.length, 4);
-  assert.equal(result.find((entry) => entry.from === `${exl}/old/`).to, 'https://developer.adobe.com/commerce/storefront/developers/getting-started/next/#details');
+  assert.equal(result.find((entry) => entry.from === `${exl}/old/`).to, 'https://developer.adobe.com/commerce/storefront/developers/getting-started/next#details');
   assert.throws(() => redirectMap(rows, { '/old': '/middle', '/middle': '/old' }), /cycle/);
   assert.throws(() => redirectMap(rows, { '/old': '/missing' }), /no final page/);
   assert.equal(redirectMap([], { '/superstar': '/' })[0].to, 'https://developer.adobe.com/commerce/storefront/');
   assert.equal(destinationUrl(rows[0].devsite), 'https://developer.adobe.com/commerce/storefront/developers/getting-started/');
+  assert.equal(destinationUrl(rows[1].devsite), 'https://developer.adobe.com/commerce/storefront/developers/getting-started/next');
+  assert.equal(destinationUrl('index.md'), 'https://developer.adobe.com/commerce/storefront/');
 });
 
 test('only migrated links move to devsite, including relative source paths', () => {
@@ -186,10 +188,12 @@ test('named anchors are removed and mapped to the following heading id', () => {
   assert.match(result.markdown, /## Configuration/);
   const targets = anchorTargets(document('<a id="legacy-id"></a>\n\n## Sample\n\n| Suite |\n| --- |\n| <a id="row-id"></a>October |'));
   assert.equal(targets.get('legacy-id'), 'sample-1');
-  assert.equal(targets.get('row-id'), null);
+  assert.equal(targets.get('row-id'), 'sample-1');
+  assert.equal(anchorTargets(document('<a id="top"></a>\n\nIntro only.')).get('top'), null);
   const rows = [{ file: 'a.mdx', url: '/a/', devsite: 'developers/a.md' }, { file: 'b.mdx', url: '/b/', devsite: 'developers/b.md' }];
   const rewrite = urlRewriter(rows, new Set(['a.mdx', 'b.mdx']), rows[0], {}, (file, hash) => (file === 'b.mdx' && hash === '#legacy-id' ? '#sample-1' : hash));
   assert.equal(rewrite('/b/#legacy-id'), './b.md#sample-1');
+  assert.equal(anchorHash('reference/index.mdx', '#_top'), '');
 });
 
 test('inline comments follow their block, labeled by entry, and escape quotes', () => {
@@ -220,6 +224,40 @@ test('devsite text escapes braces, inline asides become labels, fences get a lan
 test('adopted devsite pages keep only devsite-specific frontmatter', () => {
   assert.deepEqual(devsiteFrontmatter('---\ntitle: API Reference\ndescription: Docs.\n# hideOnThisPage: true\nprojectBlocks: blocks/project-blocks.js\n---\n\n# API Reference\n'), { projectBlocks: 'blocks/project-blocks.js' });
   assert.equal(devsiteFrontmatter('---\ntitle: Only\n---\n\nBody\n'), undefined);
+});
+
+test('video pages and tabs with tables convert from real S8 pages', () => {
+  const video = { file: 'videos/multi-step-checkout.mdx', devsite: 'developers/videos/multi-step-checkout.md', url: '/videos/multi-step-checkout/' };
+  const videoMarkdown = convertPage(video, [video], new Set()).markdown;
+  assert.match(videoMarkdown, /## What you'll learn/);
+  assert.match(videoMarkdown, /<iframe src="https:\/\/video\.tv\.adobe\.com\/v\/3442650\?learn=on"\/>/);
+  assert.match(videoMarkdown, /\[text-based\]\(https:\/\/experienceleague\.adobe\.com\/en\/tools\/commerce-storefront\/how-tos\/multi-step\/\)/);
+  const tabs = { file: 'launch/instrumentation.mdx', devsite: 'developers/launch/instrumentation.md', url: '/launch/instrumentation/' };
+  const tabsMarkdown = convertPage(tabs, [tabs], new Set()).markdown;
+  assert.match(tabsMarkdown, /### Adobe Commerce Optimizer/);
+  assert.doesNotMatch(tabsMarkdown, /<Tab /);
+  assert.match(tabsMarkdown, /\| `aep-ims-org-id`/);
+});
+
+test('standalone badges and stray inline nodes stay on their own lines', () => {
+  const row = { file: 'commerce-backend/content-delivery-network.mdx', devsite: 'developers/configuration/content-delivery-network.md', url: '/setup/configuration/content-delivery-network/' };
+  const markdown = convertPage(row, [row], new Set()).markdown;
+  assert.match(markdown, /^# CDN configuration\n\nA CDN is/m);
+  assert.match(markdown, /\n\*PaaS only\*\n/);
+  assert.match(convert(document('Intro.\n\n{"Stray text"}\n\n## Next')).markdown, /\n\nStray text\n\n## Next/);
+});
+
+test('S8 pages keep same-page anchors, callout titles, table widths, list tabs, and card code', () => {
+  const byFile = new Map(inventory().map((row) => [row.file, row]));
+  const page = (file) => convertPage(byFile.get(file), [...byFile.values()], new Set([file])).markdown;
+  const configuration = page('commerce-backend/commerce-configuration.mdx');
+  assert.doesNotMatch(configuration, /\]\(#(adobe-commerce-optimizer-flag|merchandising-services-with-ccdm-context)\)/);
+  assert.match(configuration, /\]\(#additional-configuration-options\)/);
+  assert.match(page('commerce-backend/data-export-validation.mdx'), /### Self-service data export validation/);
+  assert.match(page('blocks/customize-blocks.mdx'), /\| Commerce Cart +\|\n\| -+ \|\n\| custom-option +\|\n/);
+  assert.doesNotMatch(page('how-tos/enable-product-variation-updates-in-cart.mdx'), /Example of another common property/);
+  assert.doesNotMatch(page('ai/dropins-ai-tools.mdx'), /<Tab /);
+  assert.match(page('launch/performance.mdx'), /overusing `preload`/);
 });
 
 test('devsite output avoids autolinks and custom blocks nested inside steps', () => {

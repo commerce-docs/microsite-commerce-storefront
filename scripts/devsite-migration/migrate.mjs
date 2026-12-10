@@ -40,6 +40,8 @@ const anchorCache = new Map();
 export function anchorHash(file, hash) {
   const id = decodeURIComponent(hash.slice(1));
   if (!id) return hash;
+  // Starlight's built-in top-of-page anchor has no devsite heading; link to the page itself.
+  if (id === '_top') return '';
   if (!anchorCache.has(file)) anchorCache.set(file, anchorTargets(readSource(`src/content/docs/${file}`)));
   const targets = anchorCache.get(file);
   if (!targets.has(id)) return hash;
@@ -82,7 +84,8 @@ function importedFile(value, sourceFile) {
 export function convertPage(row, rows, migrated) {
   const assets = new Map();
   const components = new Set();
-  const rewriteUrl = urlRewriter(rows, migrated, row, legacy, anchorHash);
+  const rewriteOtherPage = urlRewriter(rows, migrated, row, legacy, anchorHash);
+  const rewriteUrl = (value) => (value?.startsWith('#') ? anchorHash(row.file, value) || '#' : rewriteOtherPage(value));
   const asset = (value, sourceFile) => {
     if (/^https?:\/\//.test(value)) return value;
     const file = value.startsWith('/') ? `public/${value.split(/[?#]/)[0].replace(/^\/+/, '')}` : importedFile(value, sourceFile);
@@ -140,23 +143,30 @@ export function convertPage(row, rows, migrated) {
           return [{ type: 'table', align: content[0].children.map(() => null), children: content }];
         }
         if (['Tasks', 'Task', 'TaskSection', 'Callouts', 'FileTree', 'Options', 'Option', 'CardGrid', 'CodeExample', 'Checklist', 'figure'].includes(name) && props.code === undefined) return children();
+        if (name === 'Badge' && node.type === 'mdxJsxFlowElement') return [paragraph([{ type: 'emphasis', children: props.text ? [text(props.text)] : children() }])];
         if (['Term', 'Badge'].includes(name)) return props.text ? [text(props.text)] : children();
         if (name === 'ExternalLink') return [{ type: 'link', url: rewriteUrl(props.href ?? props.link), children: props.text ? [text(props.text)] : children() }];
         if (name === 'Card') return [...(props.title ? [heading(props.title, 3)] : []), ...children()];
-        if (name === 'LinkCard') return [paragraph([{ type: 'link', url: rewriteUrl(props.link ?? props.href), children: [text(props.title)] }]), ...(props.description ? [paragraph([text(props.description)])] : [])];
+        if (name === 'LinkCard') {
+          // Starlight renders LinkCard descriptions as HTML; the source uses only <code>.
+          const description = (props.description ?? '').split(/<code>(.*?)<\/code>/).map((part, index) => (index % 2 ? { type: 'inlineCode', value: part } : text(part))).filter((node) => node.value);
+          if (description.some((node) => node.type === 'text' && /<[a-z]/i.test(node.value))) throw new Error('Manual conversion required for HTML in a LinkCard description');
+          return [paragraph([{ type: 'link', url: rewriteUrl(props.link ?? props.href), children: [text(props.title)] }]), ...(description.length ? [paragraph(description)] : [])];
+        }
         if (name === 'Tabs') {
           const items = (node.children ?? []).filter((child) => child.name === 'TabItem');
           if (!items.length) throw new Error('Tabs has no TabItem children');
           const content = transform(items);
           const bodies = content.filter((child) => child.type === 'blockquote');
-          if (bodies.some((body) => descendants(body).some((child) => child.type === 'table'))) throw new Error('Tabs containing tables require manual conversion');
+          // The devsite Tab block cannot hold tables, so those tabs become stacked headed sections.
+          if (bodies.some((body) => descendants(body).some((child) => child.type === 'table'))) return content.flatMap((child) => child.type === 'blockquote' ? child.children : [child]);
           const mixedCode = bodies.some((body) => {
             const nodes = descendants(body);
             return nodes.some((child) => child.type === 'code') && nodes.some((child) => child.type === 'paragraph');
           });
           return [html(`<Tab orientation="horizontal" slots="heading, content" repeat="${items.length}"${mixedCode ? ' variant="card-panels"' : ''} />`), ...content];
         }
-        if (name === 'TabItem') return [heading(props.label, 3), { type: 'blockquote', children: children() }];
+        if (name === 'TabItem') return [heading(props.label, 3), { type: 'blockquote', tabBody: true, children: children() }];
         if (['Code', 'CodeInclude', 'CodeImport', 'CodeExample', 'CollapsibleCode'].includes(name)) return [
           ...(props.title ? [paragraph([{ type: 'strong', children: [text(props.title)] }])] : []),
           { type: 'code', lang: ({ ts: 'typescript', js: 'javascript', sh: 'bash', html: 'markup', text: 'markup' })[props.lang] ?? props.lang ?? 'javascript', value: props.code ?? plain(node) },
@@ -173,6 +183,10 @@ export function convertPage(row, rows, migrated) {
           return [paragraph([{ type: 'image', url: typeof props.src === 'object' ? src : asset(src, sourceFile), alt: props.alt }])];
         }
         if (name === 'IFrame') return [html(`<iframe src="${exl}/storybook-static/iframe.html?id=${encodeURIComponent(props.src)}"/>`)];
+        if (name === 'iframe') {
+          if (!/^https:\/\//.test(props.src ?? '')) throw new Error('iframe requires an https src');
+          return [html(`<iframe src="${props.src}"/>`)];
+        }
         if (name === 'IconGallery') return [{
           type: 'list', ordered: false, children:
             fs.readdirSync(path.join(sourceRoot, 'src/assets/sdk-icons')).filter((file) => file.endsWith('.svg')).sort().map((file) => ({
@@ -277,6 +291,7 @@ export async function run(command, options) {
   const migrated = new Set([...manifest.pages.map((page) => page.page), ...selected.map((row) => row.file)]);
   const planned = [];
   const errors = [];
+  const diagrams = new Map();
   for (const row of selected) {
     try {
       if (!row.devsite.endsWith('.md')) continue;
@@ -286,6 +301,13 @@ export async function run(command, options) {
       const committed = execFileSync('git', ['show', `${row.sha}:${sourceFile}`], { cwd: sourceRoot, encoding: 'utf8' });
       if (source !== committed) throw new Error('Source differs from inventory sha; regenerate inventory on release');
       const result = await prepareImages(convertPage(row, rows, migrated), row);
+      // Diagram names hash the Mermaid source, but renders are not byte-stable; keep the first PNG for a given source.
+      for (const file of [...result.assets.keys()].filter((name) => name.endsWith('-diagram.png'))) {
+        const existingDiagram = within(path.join(target, 'src/pages'), file);
+        if (!diagrams.has(file) && fs.existsSync(existingDiagram)) diagrams.set(file, fs.readFileSync(existingDiagram));
+        if (diagrams.has(file)) result.assets.set(file, diagrams.get(file));
+        else diagrams.set(file, result.assets.get(file));
+      }
       const output = within(path.join(target, 'src/pages'), row.devsite);
       const previous = manifest.pages.find((entry) => entry.page === row.file);
       const existing = fs.existsSync(output) && fs.statSync(output).size ? fs.readFileSync(output, 'utf8') : null;
