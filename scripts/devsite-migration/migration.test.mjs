@@ -254,7 +254,8 @@ test('S8 pages keep same-page anchors, callout titles, table widths, list tabs, 
   assert.doesNotMatch(configuration, /\]\(#(adobe-commerce-optimizer-flag|merchandising-services-with-ccdm-context)\)/);
   assert.match(configuration, /\]\(#additional-configuration-options\)/);
   assert.match(page('commerce-backend/data-export-validation.mdx'), /### Self-service data export validation/);
-  assert.match(page('blocks/customize-blocks.mdx'), /\| Commerce Cart +\| +\|/);
+  assert.match(page('blocks/customize-blocks.mdx'), /\| Commerce Cart +\|\n\| -+ \|\n\| custom-option +\|\n/);
+  assert.doesNotMatch(page('how-tos/enable-product-variation-updates-in-cart.mdx'), /Example of another common property/);
   assert.doesNotMatch(page('ai/dropins-ai-tools.mdx'), /<Tab /);
   assert.match(page('launch/performance.mdx'), /overusing `preload`/);
 });
