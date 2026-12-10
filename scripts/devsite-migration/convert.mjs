@@ -20,6 +20,15 @@ export const html = (value) => ({ type: 'html', value });
 export const plain = (node) => node.value ?? (node.children ?? []).map(plain).join('');
 export const comment = (value) => html(`[//]: # "${value.trim().replace(/\s+/g, ' ').replaceAll('\\', '\\\\').replaceAll('"', '\\"')}"`);
 const walk = (node) => [node, ...(node.children ?? []).flatMap(walk)];
+const phrasing = new Set(['text', 'strong', 'emphasis', 'delete', 'inlineCode', 'link', 'image', 'break']);
+// A single inline node among block nodes makes the serializer print the whole container as one line.
+const wrapPhrasing = (nodes) => nodes.reduce((output, node) => {
+  if (!phrasing.has(node.type)) return [...output, node];
+  const last = output.at(-1);
+  if (last?.wrappedPhrasing) last.children.push(node);
+  else output.push({ type: 'paragraph', children: [node], wrappedPhrasing: true });
+  return output;
+}, []).map(({ wrappedPhrasing, ...node }) => node);
 const lineRanges = (value) => value.replace(/'[^']*':/g, '').replace(/\s/g, '');
 const lineSet = (value) => new Set(lineRanges(value).split(',').flatMap((range) => {
   const [start, end = start] = range.split('-').map(Number);
@@ -49,7 +58,7 @@ const anchorId = (node) => ['mdxJsxFlowElement', 'mdxJsxTextElement'].includes(n
 const anchorIds = (node) => anchorId(node) ? [anchorId(node)] : node.type === 'paragraph'
   && node.children.every((child) => anchorId(child) || (child.type === 'text' && !child.value.trim())) ? node.children.map(anchorId).filter(Boolean) : [];
 
-// Maps each named anchor to the devsite ID of the heading that directly follows it, or null.
+// Maps each named anchor to the devsite ID of the heading that directly follows it; otherwise to its enclosing section heading, or null.
 export function anchorTargets(source) {
   const tree = parse(source);
   const metadata = YAML.parse(tree.children.find((node) => node.type === 'yaml')?.value ?? '') ?? {};
@@ -62,6 +71,12 @@ export function anchorTargets(source) {
     while (tree.children[next] && anchorIds(tree.children[next]).length) next++;
     if (tree.children[next]?.type === 'heading') for (const id of anchorIds(node)) targets.set(id, slugs.get(tree.children[next]));
   });
+  let section = null;
+  for (const node of walk(tree)) {
+    if (slugs.has(node)) section = slugs.get(node);
+    const id = anchorId(node);
+    if (id && targets.get(id) === null) targets.set(id, section);
+  }
   return targets;
 }
 
@@ -119,6 +134,8 @@ export function literal(node, resolve = () => { throw new Error('Manual conversi
     return [property.key.name ?? property.key.value, literal(property.value, resolve)];
   }));
   if (node?.type === 'UnaryExpression' && node.operator === '-') return -literal(node.argument);
+  // The storefront's setBasePath() only prefixes the site base path; links are rewritten from the root-relative path.
+  if (node?.type === 'CallExpression' && node.callee.type === 'Identifier' && node.callee.name === 'setBasePath' && node.arguments.length === 1) return literal(node.arguments[0], resolve);
   throw new Error(`Manual conversion required for ${node?.type ?? 'expression'}`);
 }
 
@@ -165,7 +182,8 @@ export function convert(source, options = {}) {
     if (node.type === 'containerDirective') {
       const variant = { note: 'info', tip: 'info', caution: 'warning', warning: 'warning', danger: 'error' }[node.name];
       if (!variant) throw new Error(`Unsupported directive: ${node.name}`);
-      const content = [heading(node.name[0].toUpperCase() + node.name.slice(1), 3), ...transform(node.children)];
+      const label = node.children[0]?.data?.directiveLabel ? node.children[0] : null;
+      const content = [heading(label ? plain(label) : node.name[0].toUpperCase() + node.name.slice(1), 3), ...transform(node.children.slice(label ? 1 : 0))];
       return [html(`<InlineAlert slots="${content.map((child, index) => child.type === 'heading' ? 'heading' : child.type === 'code' ? 'code' : `text${index}`).join(', ')}" variant="${variant}" />`), ...content];
     }
     if (node.type === 'mdxJsxFlowElement' || node.type === 'mdxJsxTextElement') {
@@ -199,6 +217,7 @@ export function convert(source, options = {}) {
           : { type: ['strong', 'b'].includes(name) ? 'strong' : 'emphasis', children: content }];
       }
       if (['div', 'span', 'p'].includes(name)) return children();
+      if (/^h[1-6]$/.test(name)) return [{ type: 'heading', depth: Number(name[1]), children: children().flatMap((child) => child.type === 'paragraph' ? child.children : [child]) }];
       if (options.component) return options.component({ node, name, props, children, transform, imports, url });
       throw new Error(`Manual conversion required for <${name}>`);
     }
@@ -220,11 +239,19 @@ export function convert(source, options = {}) {
     return [result];
   });
   const normalizeLists = (nodes, inList = false) => nodes.flatMap((node) => {
-    if (inList && node.type === 'html' && node.value.startsWith('<InlineAlert ')) return [];
+    if (inList && node.type === 'html' && /^<(InlineAlert|Tab) /.test(node.value)) return [];
+    // The devsite cannot render blocks inside lists, so tab panels keep their content without the quote wrapper.
+    if (inList && node.tabBody) return normalizeLists(node.children, true);
     if (node.children) node.children = normalizeLists(node.children, inList || node.type === 'listItem');
     return [node];
   });
-  const content = relocateNotes(normalizeLists(transform(tree.children)));
+  const content = wrapPhrasing(relocateNotes(normalizeLists(transform(tree.children))));
+  // Renderers hide body cells beyond the header width, so every row gets the widest row's cell count.
+  for (const table of content.flatMap(walk).filter((node) => node.type === 'table')) {
+    const width = Math.max(...table.children.map((row) => row.children.length));
+    for (const row of table.children) while (row.children.length < width) row.children.push({ type: 'tableCell', children: [] });
+    table.align = Array.from({ length: width }, (_, index) => table.align?.[index] ?? null);
+  }
   const frontmatter = Object.fromEntries(['title', 'description'].filter((key) => metadata[key] !== undefined).map((key) => [key, metadata[key]]));
   const body = [...(options.fragment ? [] : [heading(metadata.title, 1)]), ...content];
   return { metadata: frontmatter, tree: { type: 'root', children: body }, markdown: `---\n${YAML.stringify(frontmatter)}---\n\n${stringify(body)}` };
