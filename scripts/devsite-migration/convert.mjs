@@ -49,7 +49,7 @@ const anchorId = (node) => ['mdxJsxFlowElement', 'mdxJsxTextElement'].includes(n
 const anchorIds = (node) => anchorId(node) ? [anchorId(node)] : node.type === 'paragraph'
   && node.children.every((child) => anchorId(child) || (child.type === 'text' && !child.value.trim())) ? node.children.map(anchorId).filter(Boolean) : [];
 
-// Maps each named anchor to the devsite ID of the heading that directly follows it, or null.
+// Maps each named anchor to the devsite ID of the heading that directly follows it; otherwise to its enclosing section heading, or null.
 export function anchorTargets(source) {
   const tree = parse(source);
   const metadata = YAML.parse(tree.children.find((node) => node.type === 'yaml')?.value ?? '') ?? {};
@@ -62,6 +62,12 @@ export function anchorTargets(source) {
     while (tree.children[next] && anchorIds(tree.children[next]).length) next++;
     if (tree.children[next]?.type === 'heading') for (const id of anchorIds(node)) targets.set(id, slugs.get(tree.children[next]));
   });
+  let section = null;
+  for (const node of walk(tree)) {
+    if (slugs.has(node)) section = slugs.get(node);
+    const id = anchorId(node);
+    if (id && targets.get(id) === null) targets.set(id, section);
+  }
   return targets;
 }
 
@@ -119,6 +125,8 @@ export function literal(node, resolve = () => { throw new Error('Manual conversi
     return [property.key.name ?? property.key.value, literal(property.value, resolve)];
   }));
   if (node?.type === 'UnaryExpression' && node.operator === '-') return -literal(node.argument);
+  // The storefront's setBasePath() only prefixes the site base path; links are rewritten from the root-relative path.
+  if (node?.type === 'CallExpression' && node.callee.type === 'Identifier' && node.callee.name === 'setBasePath' && node.arguments.length === 1) return literal(node.arguments[0], resolve);
   throw new Error(`Manual conversion required for ${node?.type ?? 'expression'}`);
 }
 
@@ -199,6 +207,7 @@ export function convert(source, options = {}) {
           : { type: ['strong', 'b'].includes(name) ? 'strong' : 'emphasis', children: content }];
       }
       if (['div', 'span', 'p'].includes(name)) return children();
+      if (/^h[1-6]$/.test(name)) return [{ type: 'heading', depth: Number(name[1]), children: children().flatMap((child) => child.type === 'paragraph' ? child.children : [child]) }];
       if (options.component) return options.component({ node, name, props, children, transform, imports, url });
       throw new Error(`Manual conversion required for <${name}>`);
     }

@@ -12,7 +12,7 @@ Prepared for COMDOX-2004 review. No Jira description has been changed.
 | TableWrapper/HTML tables | Markdown tables; retain header-only authoring tables. Nested HTML tables fail closed. |
 | Steps | Ordered lists. |
 | Aside/directive | InlineAlert with title and content slots. Custom `cool` and `choose` types map to `info`; other custom types fail closed. Inside lists, retain the title/content without a nested block. Inside a table cell or paragraph, the title becomes a bold label before the content. |
-| Tabs/TabItem | Tab with one grouped content slot per label. Mixed prose/code uses the existing card-panels variant. Tables require manual conversion. |
+| Tabs/TabItem | Tab with one grouped content slot per label. Mixed prose/code uses the existing card-panels variant. Tabs that contain tables become stacked sections, each headed by its tab label. |
 | Card/CardGrid/LinkCard | Headings, content, and link lists. |
 | Tasks/Task/TaskSection/Callouts/Checklist | Retain content and list structure; remove decorative wrappers. |
 | HTML figure | Retain the image; remove the screenshot styling wrapper. |
@@ -27,9 +27,10 @@ Prepared for COMDOX-2004 review. No Jira description has been changed.
 | Text braces | `{` in text is escaped as `\{`, as the devsite linter requires. |
 | FileTree | Retain the existing fenced tree content. |
 | MDX partial | Inline recursively; reject import cycles. |
-| IFrame | Preserve the current ExL Storybook URL pending the S0 hosting decision. |
+| IFrame | Preserve the current ExL Storybook URL pending the S0 hosting decision. HTML `<iframe>` video embeds keep their `https` source. |
+| HTML headings and `setBasePath()` | `<h1>`–`<h6>` become Markdown headings; `setBasePath("/path/")` links are rewritten from the root-relative path. |
 | MDX comments | Markdown comments (`[//]: # "..."`). Inline comments follow their list, paragraph, table, or custom-block slot group, labeled with the entry's bold lead-in or first six words. |
-| Named anchors | Removed. Links to migrated pages map a removed anchor to the following heading's `github-slugger` ID; links to an anchor without a following heading fail closed. |
+| Named anchors | Removed. Links to migrated pages map a removed anchor to the following heading's `github-slugger` ID, or to the enclosing section heading when no heading follows; links to an anchor before any heading fail closed. |
 | Hand-written devsite pages | The converter refuses to overwrite them. `--adopt <devsite path>` replaces one explicitly and keeps its devsite-only frontmatter, such as `projectBlocks`, in the manifest for later refreshes. |
 
 Coverage is selected from actual imported JSX nodes, not component names inside

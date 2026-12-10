@@ -149,7 +149,8 @@ export function convertPage(row, rows, migrated) {
           if (!items.length) throw new Error('Tabs has no TabItem children');
           const content = transform(items);
           const bodies = content.filter((child) => child.type === 'blockquote');
-          if (bodies.some((body) => descendants(body).some((child) => child.type === 'table'))) throw new Error('Tabs containing tables require manual conversion');
+          // The devsite Tab block cannot hold tables, so those tabs become stacked headed sections.
+          if (bodies.some((body) => descendants(body).some((child) => child.type === 'table'))) return content.flatMap((child) => child.type === 'blockquote' ? child.children : [child]);
           const mixedCode = bodies.some((body) => {
             const nodes = descendants(body);
             return nodes.some((child) => child.type === 'code') && nodes.some((child) => child.type === 'paragraph');
@@ -173,6 +174,10 @@ export function convertPage(row, rows, migrated) {
           return [paragraph([{ type: 'image', url: typeof props.src === 'object' ? src : asset(src, sourceFile), alt: props.alt }])];
         }
         if (name === 'IFrame') return [html(`<iframe src="${exl}/storybook-static/iframe.html?id=${encodeURIComponent(props.src)}"/>`)];
+        if (name === 'iframe') {
+          if (!/^https:\/\//.test(props.src ?? '')) throw new Error('iframe requires an https src');
+          return [html(`<iframe src="${props.src}"/>`)];
+        }
         if (name === 'IconGallery') return [{
           type: 'list', ordered: false, children:
             fs.readdirSync(path.join(sourceRoot, 'src/assets/sdk-icons')).filter((file) => file.endsWith('.svg')).sort().map((file) => ({

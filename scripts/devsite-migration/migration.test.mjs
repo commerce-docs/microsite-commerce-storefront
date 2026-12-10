@@ -186,7 +186,8 @@ test('named anchors are removed and mapped to the following heading id', () => {
   assert.match(result.markdown, /## Configuration/);
   const targets = anchorTargets(document('<a id="legacy-id"></a>\n\n## Sample\n\n| Suite |\n| --- |\n| <a id="row-id"></a>October |'));
   assert.equal(targets.get('legacy-id'), 'sample-1');
-  assert.equal(targets.get('row-id'), null);
+  assert.equal(targets.get('row-id'), 'sample-1');
+  assert.equal(anchorTargets(document('<a id="top"></a>\n\nIntro only.')).get('top'), null);
   const rows = [{ file: 'a.mdx', url: '/a/', devsite: 'developers/a.md' }, { file: 'b.mdx', url: '/b/', devsite: 'developers/b.md' }];
   const rewrite = urlRewriter(rows, new Set(['a.mdx', 'b.mdx']), rows[0], {}, (file, hash) => (file === 'b.mdx' && hash === '#legacy-id' ? '#sample-1' : hash));
   assert.equal(rewrite('/b/#legacy-id'), './b.md#sample-1');
@@ -220,6 +221,19 @@ test('devsite text escapes braces, inline asides become labels, fences get a lan
 test('adopted devsite pages keep only devsite-specific frontmatter', () => {
   assert.deepEqual(devsiteFrontmatter('---\ntitle: API Reference\ndescription: Docs.\n# hideOnThisPage: true\nprojectBlocks: blocks/project-blocks.js\n---\n\n# API Reference\n'), { projectBlocks: 'blocks/project-blocks.js' });
   assert.equal(devsiteFrontmatter('---\ntitle: Only\n---\n\nBody\n'), undefined);
+});
+
+test('video pages and tabs with tables convert from real S8 pages', () => {
+  const video = { file: 'videos/multi-step-checkout.mdx', devsite: 'developers/videos/multi-step-checkout.md', url: '/videos/multi-step-checkout/' };
+  const videoMarkdown = convertPage(video, [video], new Set()).markdown;
+  assert.match(videoMarkdown, /## What you'll learn/);
+  assert.match(videoMarkdown, /<iframe src="https:\/\/video\.tv\.adobe\.com\/v\/3442650\?learn=on"\/>/);
+  assert.match(videoMarkdown, /\[text-based\]\(https:\/\/experienceleague\.adobe\.com\/en\/tools\/commerce-storefront\/how-tos\/multi-step\/\)/);
+  const tabs = { file: 'launch/instrumentation.mdx', devsite: 'developers/launch/instrumentation.md', url: '/launch/instrumentation/' };
+  const tabsMarkdown = convertPage(tabs, [tabs], new Set()).markdown;
+  assert.match(tabsMarkdown, /### Adobe Commerce Optimizer/);
+  assert.doesNotMatch(tabsMarkdown, /<Tab /);
+  assert.match(tabsMarkdown, /\| `aep-ims-org-id`/);
 });
 
 test('devsite output avoids autolinks and custom blocks nested inside steps', () => {
