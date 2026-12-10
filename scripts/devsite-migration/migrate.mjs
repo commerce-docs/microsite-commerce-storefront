@@ -84,7 +84,8 @@ function importedFile(value, sourceFile) {
 export function convertPage(row, rows, migrated) {
   const assets = new Map();
   const components = new Set();
-  const rewriteUrl = urlRewriter(rows, migrated, row, legacy, anchorHash);
+  const rewriteOtherPage = urlRewriter(rows, migrated, row, legacy, anchorHash);
+  const rewriteUrl = (value) => (value?.startsWith('#') ? anchorHash(row.file, value) || '#' : rewriteOtherPage(value));
   const asset = (value, sourceFile) => {
     if (/^https?:\/\//.test(value)) return value;
     const file = value.startsWith('/') ? `public/${value.split(/[?#]/)[0].replace(/^\/+/, '')}` : importedFile(value, sourceFile);
@@ -146,7 +147,12 @@ export function convertPage(row, rows, migrated) {
         if (['Term', 'Badge'].includes(name)) return props.text ? [text(props.text)] : children();
         if (name === 'ExternalLink') return [{ type: 'link', url: rewriteUrl(props.href ?? props.link), children: props.text ? [text(props.text)] : children() }];
         if (name === 'Card') return [...(props.title ? [heading(props.title, 3)] : []), ...children()];
-        if (name === 'LinkCard') return [paragraph([{ type: 'link', url: rewriteUrl(props.link ?? props.href), children: [text(props.title)] }]), ...(props.description ? [paragraph([text(props.description)])] : [])];
+        if (name === 'LinkCard') {
+          // Starlight renders LinkCard descriptions as HTML; the source uses only <code>.
+          const description = (props.description ?? '').split(/<code>(.*?)<\/code>/).map((part, index) => (index % 2 ? { type: 'inlineCode', value: part } : text(part))).filter((node) => node.value);
+          if (description.some((node) => node.type === 'text' && /<[a-z]/i.test(node.value))) throw new Error('Manual conversion required for HTML in a LinkCard description');
+          return [paragraph([{ type: 'link', url: rewriteUrl(props.link ?? props.href), children: [text(props.title)] }]), ...(description.length ? [paragraph(description)] : [])];
+        }
         if (name === 'Tabs') {
           const items = (node.children ?? []).filter((child) => child.name === 'TabItem');
           if (!items.length) throw new Error('Tabs has no TabItem children');
@@ -160,7 +166,7 @@ export function convertPage(row, rows, migrated) {
           });
           return [html(`<Tab orientation="horizontal" slots="heading, content" repeat="${items.length}"${mixedCode ? ' variant="card-panels"' : ''} />`), ...content];
         }
-        if (name === 'TabItem') return [heading(props.label, 3), { type: 'blockquote', children: children() }];
+        if (name === 'TabItem') return [heading(props.label, 3), { type: 'blockquote', tabBody: true, children: children() }];
         if (['Code', 'CodeInclude', 'CodeImport', 'CodeExample', 'CollapsibleCode'].includes(name)) return [
           ...(props.title ? [paragraph([{ type: 'strong', children: [text(props.title)] }])] : []),
           { type: 'code', lang: ({ ts: 'typescript', js: 'javascript', sh: 'bash', html: 'markup', text: 'markup' })[props.lang] ?? props.lang ?? 'javascript', value: props.code ?? plain(node) },

@@ -247,6 +247,18 @@ test('standalone badges and stray inline nodes stay on their own lines', () => {
   assert.match(convert(document('Intro.\n\n{"Stray text"}\n\n## Next')).markdown, /\n\nStray text\n\n## Next/);
 });
 
+test('S8 pages keep same-page anchors, callout titles, table widths, list tabs, and card code', () => {
+  const byFile = new Map(inventory().map((row) => [row.file, row]));
+  const page = (file) => convertPage(byFile.get(file), [...byFile.values()], new Set([file])).markdown;
+  const configuration = page('commerce-backend/commerce-configuration.mdx');
+  assert.doesNotMatch(configuration, /\]\(#(adobe-commerce-optimizer-flag|merchandising-services-with-ccdm-context)\)/);
+  assert.match(configuration, /\]\(#additional-configuration-options\)/);
+  assert.match(page('commerce-backend/data-export-validation.mdx'), /### Self-service data export validation/);
+  assert.match(page('blocks/customize-blocks.mdx'), /\| Commerce Cart +\| +\|/);
+  assert.doesNotMatch(page('ai/dropins-ai-tools.mdx'), /<Tab /);
+  assert.match(page('launch/performance.mdx'), /overusing `preload`/);
+});
+
 test('devsite output avoids autolinks and custom blocks nested inside steps', () => {
   const result = convert(document('https://example.com/\n\n1. Step.\n\n   <Aside type="caution">\n   Keep this message.\n   </Aside>'));
   assert.match(result.markdown, /\[https:\/\/example.com\/\]\(https:\/\/example.com\/\)/);

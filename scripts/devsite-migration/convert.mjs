@@ -182,7 +182,8 @@ export function convert(source, options = {}) {
     if (node.type === 'containerDirective') {
       const variant = { note: 'info', tip: 'info', caution: 'warning', warning: 'warning', danger: 'error' }[node.name];
       if (!variant) throw new Error(`Unsupported directive: ${node.name}`);
-      const content = [heading(node.name[0].toUpperCase() + node.name.slice(1), 3), ...transform(node.children)];
+      const label = node.children[0]?.data?.directiveLabel ? node.children[0] : null;
+      const content = [heading(label ? plain(label) : node.name[0].toUpperCase() + node.name.slice(1), 3), ...transform(node.children.slice(label ? 1 : 0))];
       return [html(`<InlineAlert slots="${content.map((child, index) => child.type === 'heading' ? 'heading' : child.type === 'code' ? 'code' : `text${index}`).join(', ')}" variant="${variant}" />`), ...content];
     }
     if (node.type === 'mdxJsxFlowElement' || node.type === 'mdxJsxTextElement') {
@@ -238,11 +239,19 @@ export function convert(source, options = {}) {
     return [result];
   });
   const normalizeLists = (nodes, inList = false) => nodes.flatMap((node) => {
-    if (inList && node.type === 'html' && node.value.startsWith('<InlineAlert ')) return [];
+    if (inList && node.type === 'html' && /^<(InlineAlert|Tab) /.test(node.value)) return [];
+    // The devsite cannot render blocks inside lists, so tab panels keep their content without the quote wrapper.
+    if (inList && node.tabBody) return normalizeLists(node.children, true);
     if (node.children) node.children = normalizeLists(node.children, inList || node.type === 'listItem');
     return [node];
   });
   const content = wrapPhrasing(relocateNotes(normalizeLists(transform(tree.children))));
+  // Renderers hide body cells beyond the header width, so every row gets the widest row's cell count.
+  for (const table of content.flatMap(walk).filter((node) => node.type === 'table')) {
+    const width = Math.max(...table.children.map((row) => row.children.length));
+    for (const row of table.children) while (row.children.length < width) row.children.push({ type: 'tableCell', children: [] });
+    table.align = Array.from({ length: width }, (_, index) => table.align?.[index] ?? null);
+  }
   const frontmatter = Object.fromEntries(['title', 'description'].filter((key) => metadata[key] !== undefined).map((key) => [key, metadata[key]]));
   const body = [...(options.fragment ? [] : [heading(metadata.title, 1)]), ...content];
   return { metadata: frontmatter, tree: { type: 'root', children: body }, markdown: `---\n${YAML.stringify(frontmatter)}---\n\n${stringify(body)}` };
