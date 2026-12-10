@@ -9,7 +9,8 @@ import GithubSlugger from 'github-slugger';
 import YAML from 'yaml';
 
 const parser = unified().use(remarkParse).use(remarkGfm).use(remarkMdx).use(remarkFrontmatter).use(remarkDirective);
-const printer = unified().use(remarkGfm).use(remarkStringify, { bullet: '-', fences: true, listItemIndent: 'one', resourceLink: true });
+// The devsite linter rejects unescaped `{` in text.
+const printer = unified().use(remarkGfm).use(remarkStringify, { bullet: '-', fences: true, listItemIndent: 'one', resourceLink: true, unsafe: [{ character: '{', inConstruct: 'phrasing' }] });
 export const parse = (source) => parser.parse(source);
 export const stringify = (children) => printer.stringify({ type: 'root', children });
 export const text = (value) => ({ type: 'text', value: String(value) });
@@ -19,13 +20,45 @@ export const html = (value) => ({ type: 'html', value });
 export const plain = (node) => node.value ?? (node.children ?? []).map(plain).join('');
 export const comment = (value) => html(`[//]: # "${value.trim().replace(/\s+/g, ' ').replaceAll('\\', '\\\\').replaceAll('"', '\\"')}"`);
 const walk = (node) => [node, ...(node.children ?? []).flatMap(walk)];
+const phrasing = new Set(['text', 'strong', 'emphasis', 'delete', 'inlineCode', 'link', 'image', 'break']);
+// A single inline node among block nodes makes the serializer print the whole container as one line.
+const wrapPhrasing = (nodes) => nodes.reduce((output, node) => {
+  if (!phrasing.has(node.type)) return [...output, node];
+  const last = output.at(-1);
+  if (last?.wrappedPhrasing) last.children.push(node);
+  else output.push({ type: 'paragraph', children: [node], wrappedPhrasing: true });
+  return output;
+}, []).map(({ wrappedPhrasing, ...node }) => node);
+const lineRanges = (value) => value.replace(/'[^']*':/g, '').replace(/\s/g, '');
+const lineSet = (value) => new Set(lineRanges(value).split(',').flatMap((range) => {
+  const [start, end = start] = range.split('-').map(Number);
+  if (!Number.isInteger(start) || !Number.isInteger(end) || end < start) throw new Error(`Unsupported code line range: ${value}`);
+  return Array.from({ length: end - start + 1 }, (_, index) => start + index);
+}));
+
+// The devsite renders only `lang-data-line="…"` highlighting, so Expressive Code titles and del/ins markers are rewritten.
+export function codeBlock(node) {
+  const title = node.meta.match(/\btitle=(["'])(.*?)\1/)?.[2];
+  const marker = (name) => node.meta.match(new RegExp(`\\b${name}=\\{([^}]*)\\}`))?.[1];
+  const [del, ins] = [marker('del'), marker('ins')];
+  const code = { ...node, meta: node.meta.replace(/\b(title=(["']).*?\2|(del|ins)=\{[^}]*\})/g, '').trim() || null };
+  if (del) {
+    const removed = lineSet(del), added = ins ? lineSet(ins) : new Set();
+    code.lang = 'diff';
+    code.value = node.value.split('\n').map((line, index) => {
+      const prefix = removed.has(index + 1) ? '-' : added.has(index + 1) ? '+' : ' ';
+      return prefix === ' ' && !line ? '' : prefix + line;
+    }).join('\n');
+  } else if (ins && lineSet(ins).size) code.lang = `${node.lang ?? 'text'}-data-line="${lineRanges(ins)}"`;
+  return [...(title ? [paragraph([{ type: 'strong', children: [text(title)] }])] : []), code];
+}
 const anchorId = (node) => ['mdxJsxFlowElement', 'mdxJsxTextElement'].includes(node.type) && node.name === 'a'
   && !node.attributes?.some((attribute) => attribute.name === 'href')
   ? node.attributes?.find((attribute) => ['id', 'name'].includes(attribute.name))?.value : undefined;
 const anchorIds = (node) => anchorId(node) ? [anchorId(node)] : node.type === 'paragraph'
   && node.children.every((child) => anchorId(child) || (child.type === 'text' && !child.value.trim())) ? node.children.map(anchorId).filter(Boolean) : [];
 
-// Maps each named anchor to the devsite ID of the heading that directly follows it, or null.
+// Maps each named anchor to the devsite ID of the heading that directly follows it; otherwise to its enclosing section heading, or null.
 export function anchorTargets(source) {
   const tree = parse(source);
   const metadata = YAML.parse(tree.children.find((node) => node.type === 'yaml')?.value ?? '') ?? {};
@@ -38,6 +71,12 @@ export function anchorTargets(source) {
     while (tree.children[next] && anchorIds(tree.children[next]).length) next++;
     if (tree.children[next]?.type === 'heading') for (const id of anchorIds(node)) targets.set(id, slugs.get(tree.children[next]));
   });
+  let section = null;
+  for (const node of walk(tree)) {
+    if (slugs.has(node)) section = slugs.get(node);
+    const id = anchorId(node);
+    if (id && targets.get(id) === null) targets.set(id, section);
+  }
   return targets;
 }
 
@@ -95,6 +134,8 @@ export function literal(node, resolve = () => { throw new Error('Manual conversi
     return [property.key.name ?? property.key.value, literal(property.value, resolve)];
   }));
   if (node?.type === 'UnaryExpression' && node.operator === '-') return -literal(node.argument);
+  // The storefront's setBasePath() only prefixes the site base path; links are rewritten from the root-relative path.
+  if (node?.type === 'CallExpression' && node.callee.type === 'Identifier' && node.callee.name === 'setBasePath' && node.arguments.length === 1) return literal(node.arguments[0], resolve);
   throw new Error(`Manual conversion required for ${node?.type ?? 'expression'}`);
 }
 
@@ -141,7 +182,8 @@ export function convert(source, options = {}) {
     if (node.type === 'containerDirective') {
       const variant = { note: 'info', tip: 'info', caution: 'warning', warning: 'warning', danger: 'error' }[node.name];
       if (!variant) throw new Error(`Unsupported directive: ${node.name}`);
-      const content = [heading(node.name[0].toUpperCase() + node.name.slice(1), 3), ...transform(node.children)];
+      const label = node.children[0]?.data?.directiveLabel ? node.children[0] : null;
+      const content = [heading(label ? plain(label) : node.name[0].toUpperCase() + node.name.slice(1), 3), ...transform(node.children.slice(label ? 1 : 0))];
       return [html(`<InlineAlert slots="${content.map((child, index) => child.type === 'heading' ? 'heading' : child.type === 'code' ? 'code' : `text${index}`).join(', ')}" variant="${variant}" />`), ...content];
     }
     if (node.type === 'mdxJsxFlowElement' || node.type === 'mdxJsxTextElement') {
@@ -153,10 +195,13 @@ export function convert(source, options = {}) {
       if (name === 'Link') return [{ type: 'link', url: url(props.href), children: props.text ? [text(props.text)] : children() }];
       if (name === 'Aside') {
         const label = props.type ?? 'note';
-        const content = [heading(props.title ?? label[0].toUpperCase() + label.slice(1), 3), ...children()];
-        const slots = content.map((child, index) => child.type === 'heading' ? 'heading' : child.type === 'code' ? 'code' : index ? `text${index}` : 'text');
-        const variant = { note: 'info', tip: 'info', caution: 'warning', danger: 'error' }[props.type ?? 'note'];
+        const title = props.title ?? label[0].toUpperCase() + label.slice(1);
+        const variant = { note: 'info', tip: 'info', cool: 'info', choose: 'info', caution: 'warning', danger: 'error' }[props.type ?? 'note'];
         if (!variant) throw new Error(`Unsupported Aside type: ${props.type}`);
+        // InlineAlert is a block; an Aside inside a table cell or paragraph keeps its title as a bold label.
+        if (node.type === 'mdxJsxTextElement') return [{ type: 'strong', children: [text(`${title}:`)] }, text(' '), ...children()];
+        const content = [heading(title, 3), ...children()];
+        const slots = content.map((child, index) => child.type === 'heading' ? 'heading' : child.type === 'code' ? 'code' : index ? `text${index}` : 'text');
         return [html(`<InlineAlert slots="${slots.join(', ')}" variant="${variant}" />`), ...content];
       }
       if (name === 'a') {
@@ -172,21 +217,44 @@ export function convert(source, options = {}) {
           : { type: ['strong', 'b'].includes(name) ? 'strong' : 'emphasis', children: content }];
       }
       if (['div', 'span', 'p'].includes(name)) return children();
+      if (/^h[1-6]$/.test(name)) return [{ type: 'heading', depth: Number(name[1]), children: children().flatMap((child) => child.type === 'paragraph' ? child.children : [child]) }];
       if (options.component) return options.component({ node, name, props, children, transform, imports, url });
       throw new Error(`Manual conversion required for <${name}>`);
     }
+    if (node.type === 'code' && /\b(title|del|ins)=/.test(node.meta ?? '')) return codeBlock(node);
+    // Starlight omits heading badges from heading IDs; keep IDs stable by moving the badge text below the heading.
+    const isBadge = (child) => child.type === 'mdxJsxTextElement' && child.name === 'Badge';
+    if (node.type === 'heading' && node.children.some(isBadge)) {
+      const labels = node.children.filter(isBadge).map((badge) => attributes(badge, resolve).text ?? plain(badge));
+      const children = transform(node.children.filter((child) => !isBadge(child)));
+      const last = children.at(-1);
+      if (last?.type === 'text') last.value = last.value.trimEnd();
+      return [{ ...node, children }, paragraph([{ type: 'emphasis', children: [text(labels.join(', '))] }])];
+    }
     const result = { ...node };
+    if (node.type === 'code' && !node.lang) result.lang = 'text';
     if (node.children) result.children = transform(node.children);
     if (['link', 'definition'].includes(node.type)) result.url = url(node.url);
     if (node.type === 'image') result.url = (options.image ?? url)(node.url);
     return [result];
   });
   const normalizeLists = (nodes, inList = false) => nodes.flatMap((node) => {
-    if (inList && node.type === 'html' && node.value.startsWith('<InlineAlert ')) return [];
+    if (inList && node.type === 'html' && /^<(InlineAlert|Tab) /.test(node.value)) return [];
+    // The devsite cannot render blocks inside lists, so tab panels keep their content without the quote wrapper.
+    if (inList && node.tabBody) return normalizeLists(node.children, true);
     if (node.children) node.children = normalizeLists(node.children, inList || node.type === 'listItem');
     return [node];
   });
-  const content = relocateNotes(normalizeLists(transform(tree.children)));
+  const content = wrapPhrasing(relocateNotes(normalizeLists(transform(tree.children))));
+  // Match Starlight/GFM: rows take the header's width, so short rows are padded and extra cells are dropped.
+  for (const table of content.flatMap(walk).filter((node) => node.type === 'table')) {
+    const width = table.children[0].children.length;
+    for (const row of table.children) {
+      row.children.splice(width);
+      while (row.children.length < width) row.children.push({ type: 'tableCell', children: [] });
+    }
+    table.align = Array.from({ length: width }, (_, index) => table.align?.[index] ?? null);
+  }
   const frontmatter = Object.fromEntries(['title', 'description'].filter((key) => metadata[key] !== undefined).map((key) => [key, metadata[key]]));
   const body = [...(options.fragment ? [] : [heading(metadata.title, 1)]), ...content];
   return { metadata: frontmatter, tree: { type: 'root', children: body }, markdown: `---\n${YAML.stringify(frontmatter)}---\n\n${stringify(body)}` };
