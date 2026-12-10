@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { anchorTargets, convert } from './convert.mjs';
 import { destinationUrl, exl, navigation, redirectMap, urlRewriter } from './routes.mjs';
-import { convertPage, inventory, legacy, prepareImages, within } from './migrate.mjs';
+import { convertPage, devsiteFrontmatter, inventory, legacy, prepareImages, within } from './migrate.mjs';
 import { generateSidebar } from '../../astro.sidebar.mjs';
 import { generateRedirects } from '../../astro.redirects.mjs';
 import { checkRedirect, liveText, markdownText, parity } from './check.mjs';
@@ -215,6 +215,11 @@ test('devsite text escapes braces, inline asides become labels, fences get a lan
   assert.match(result.markdown, /\| Old\. \*\*Deprecated:\*\* Use `b`\. \|/);
   assert.doesNotMatch(result.markdown, /InlineAlert/);
   assert.match(result.markdown, /```text\nplain\n```/);
+});
+
+test('adopted devsite pages keep only devsite-specific frontmatter', () => {
+  assert.deepEqual(devsiteFrontmatter('---\ntitle: API Reference\ndescription: Docs.\n# hideOnThisPage: true\nprojectBlocks: blocks/project-blocks.js\n---\n\n# API Reference\n'), { projectBlocks: 'blocks/project-blocks.js' });
+  assert.equal(devsiteFrontmatter('---\ntitle: Only\n---\n\nBody\n'), undefined);
 });
 
 test('devsite output avoids autolinks and custom blocks nested inside steps', () => {

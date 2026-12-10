@@ -247,6 +247,12 @@ export async function prepareImages(result, row) {
   return result;
 }
 
+export function devsiteFrontmatter(markdown) {
+  const match = markdown.match(/^---\n([\s\S]*?)\n---\n/);
+  const { title, description, ...rest } = (match && YAML.parse(match[1])) ?? {};
+  return Object.keys(rest).length ? rest : undefined;
+}
+
 export async function run(command, options) {
   const rows = inventory();
   if (command === 'redirects') {
@@ -282,8 +288,15 @@ export async function run(command, options) {
       const result = await prepareImages(convertPage(row, rows, migrated), row);
       const output = within(path.join(target, 'src/pages'), row.devsite);
       const previous = manifest.pages.find((entry) => entry.page === row.file);
-      if (fs.existsSync(output) && fs.statSync(output).size && digest(fs.readFileSync(output)) !== previous?.outputHash && fs.readFileSync(output, 'utf8') !== result.markdown) throw new Error('Refusing to overwrite an unowned or edited target page');
-      planned.push({ row, result, output, entry: { page: row.file, url: row.url, devsite: row.devsite, sha: row.sha, sourceHash: digest(source), outputHash: digest(result.markdown), components: result.components, assets: [...result.assets.keys()], assetHashes: Object.fromEntries([...result.assets].map(([file, bytes]) => [file, digest(bytes)])) } });
+      const existing = fs.existsSync(output) && fs.statSync(output).size ? fs.readFileSync(output, 'utf8') : null;
+      const adopted = Boolean(existing && !previous && options.adopt?.includes(row.devsite));
+      const kept = adopted ? devsiteFrontmatter(existing) : previous?.frontmatter;
+      if (kept) {
+        result.metadata = { ...result.metadata, ...kept };
+        result.markdown = `---\n${YAML.stringify(result.metadata)}---\n\n${stringify(result.tree.children)}`;
+      }
+      if (existing && !adopted && digest(existing) !== previous?.outputHash && existing !== result.markdown) throw new Error('Refusing to overwrite an unowned or edited target page');
+      planned.push({ row, result, output, entry: { page: row.file, url: row.url, devsite: row.devsite, sha: row.sha, sourceHash: digest(source), outputHash: digest(result.markdown), ...(kept ? { frontmatter: kept } : {}), components: result.components, assets: [...result.assets.keys()], assetHashes: Object.fromEntries([...result.assets].map(([file, bytes]) => [file, digest(bytes)])) } });
     } catch (error) { errors.push(`${row.file}: ${error.message}`); }
   }
   if (errors.length) throw new Error(errors.join('\n'));
@@ -311,7 +324,7 @@ export async function run(command, options) {
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
-    const { values, positionals } = parseArgs({ allowPositionals: true, options: { target: { type: 'string' }, group: { type: 'string' }, page: { type: 'string', multiple: true }, samples: { type: 'boolean' }, components: { type: 'boolean' }, 'dry-run': { type: 'boolean' }, output: { type: 'string' } } });
+    const { values, positionals } = parseArgs({ allowPositionals: true, options: { target: { type: 'string' }, group: { type: 'string' }, page: { type: 'string', multiple: true }, samples: { type: 'boolean' }, components: { type: 'boolean' }, adopt: { type: 'string', multiple: true }, 'dry-run': { type: 'boolean' }, output: { type: 'string' } } });
     console.log(JSON.stringify(await run(positionals[0], values), null, 2));
   } catch (error) { console.error(error.message); process.exitCode = 1; }
 }
