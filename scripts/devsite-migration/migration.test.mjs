@@ -199,6 +199,13 @@ test('inline comments follow their block, labeled by entry, and escape quotes', 
   assert.ok(result.markdown.indexOf('[//]: # "Alert text: alert note"') < result.markdown.indexOf('After.'));
 });
 
+test('fence titles become bold file names; del/ins markers become diffs or highlighted lines', () => {
+  const result = convert(document("```css title=\"styles/styles.css\" del={2-2} ins={3}\n.a {\n  color: red;\n  color: blue;\n\n}\n```\n\n```js showLineNumbers ins={'+':2}\nconst a = 1;\nconst b = 2;\n```"));
+  assert.match(result.markdown, /\*\*styles\/styles\.css\*\*\n\n```diff\n \.a \{\n- {2}color: red;\n\+ {2}color: blue;\n\n \}\n```/);
+  assert.match(result.markdown, /```js-data-line="2" showLineNumbers\n/);
+  assert.throws(() => convert(document('```css del={x}\na\n```')), /Unsupported code line range/);
+});
+
 test('devsite output avoids autolinks and custom blocks nested inside steps', () => {
   const result = convert(document('https://example.com/\n\n1. Step.\n\n   <Aside type="caution">\n   Keep this message.\n   </Aside>'));
   assert.match(result.markdown, /\[https:\/\/example.com\/\]\(https:\/\/example.com\/\)/);

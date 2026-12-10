@@ -19,6 +19,29 @@ export const html = (value) => ({ type: 'html', value });
 export const plain = (node) => node.value ?? (node.children ?? []).map(plain).join('');
 export const comment = (value) => html(`[//]: # "${value.trim().replace(/\s+/g, ' ').replaceAll('\\', '\\\\').replaceAll('"', '\\"')}"`);
 const walk = (node) => [node, ...(node.children ?? []).flatMap(walk)];
+const lineRanges = (value) => value.replace(/'[^']*':/g, '').replace(/\s/g, '');
+const lineSet = (value) => new Set(lineRanges(value).split(',').flatMap((range) => {
+  const [start, end = start] = range.split('-').map(Number);
+  if (!Number.isInteger(start) || !Number.isInteger(end) || end < start) throw new Error(`Unsupported code line range: ${value}`);
+  return Array.from({ length: end - start + 1 }, (_, index) => start + index);
+}));
+
+// The devsite renders only `lang-data-line="…"` highlighting, so Expressive Code titles and del/ins markers are rewritten.
+export function codeBlock(node) {
+  const title = node.meta.match(/\btitle=(["'])(.*?)\1/)?.[2];
+  const marker = (name) => node.meta.match(new RegExp(`\\b${name}=\\{([^}]*)\\}`))?.[1];
+  const [del, ins] = [marker('del'), marker('ins')];
+  const code = { ...node, meta: node.meta.replace(/\b(title=(["']).*?\2|(del|ins)=\{[^}]*\})/g, '').trim() || null };
+  if (del) {
+    const removed = lineSet(del), added = ins ? lineSet(ins) : new Set();
+    code.lang = 'diff';
+    code.value = node.value.split('\n').map((line, index) => {
+      const prefix = removed.has(index + 1) ? '-' : added.has(index + 1) ? '+' : ' ';
+      return prefix === ' ' && !line ? '' : prefix + line;
+    }).join('\n');
+  } else if (ins && lineSet(ins).size) code.lang = `${node.lang ?? 'text'}-data-line="${lineRanges(ins)}"`;
+  return [...(title ? [paragraph([{ type: 'strong', children: [text(title)] }])] : []), code];
+}
 const anchorId = (node) => ['mdxJsxFlowElement', 'mdxJsxTextElement'].includes(node.type) && node.name === 'a'
   && !node.attributes?.some((attribute) => attribute.name === 'href')
   ? node.attributes?.find((attribute) => ['id', 'name'].includes(attribute.name))?.value : undefined;
@@ -175,6 +198,7 @@ export function convert(source, options = {}) {
       if (options.component) return options.component({ node, name, props, children, transform, imports, url });
       throw new Error(`Manual conversion required for <${name}>`);
     }
+    if (node.type === 'code' && /\b(title|del|ins)=/.test(node.meta ?? '')) return codeBlock(node);
     const result = { ...node };
     if (node.children) result.children = transform(node.children);
     if (['link', 'definition'].includes(node.type)) result.url = url(node.url);

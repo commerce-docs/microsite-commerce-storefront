@@ -23,6 +23,7 @@ Prepared for COMDOX-2004 review. No Jira description has been changed.
 | IconGallery | Icon PNGs and names; retain SVG originals. |
 | Term/Badge | Plain text; omit tooltip definitions and decoration. |
 | Code/CodeInclude/CodeImport/CodeExample | Fenced code resolved from literal text or raw imports. |
+| Code fence metadata | `title` becomes a bold file name above the block. `del` markers become a `diff` block (`-` deleted, `+` inserted); `ins`-only markers become `lang-data-line` highlighting. Invalid line ranges fail closed. |
 | FileTree | Retain the existing fenced tree content. |
 | MDX partial | Inline recursively; reject import cycles. |
 | IFrame | Preserve the current ExL Storybook URL pending the S0 hosting decision. |
