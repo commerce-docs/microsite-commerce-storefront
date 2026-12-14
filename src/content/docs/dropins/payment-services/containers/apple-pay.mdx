@@ -5,6 +5,7 @@ sidebar:
   label: ApplePay
 ---
 
+import Aside from '@components/Aside.astro';
 import Link from '@components/Link.astro';
 import TableWrapper from '@components/TableWrapper.astro';
 
@@ -12,14 +13,20 @@ The `ApplePay` container renders a checkout button that enables macOS and iOS us
 
 ## Configuration
 
+In version 5.0.0 and later, the `ApplePay` container uses `location` to determine which cart to use by default. For `CHECKOUT`, `CART`, and `MINICART`, it reads the cart ID from the [cart/data](/dropins/payment-services/events/#cartdata-listens) event. For `PRODUCT_DETAIL`, it creates a cart using the [pdp/data](/dropins/payment-services/events/#pdpdata-listens) and [pdp/values](/dropins/payment-services/events/#pdpvalues-listens) events.
+
+<Aside type="note" title="Deprecated cart options">
+As of version 5.0.0, the event-based cart behavior replaces the `getCartId` and `createCart` options. Remove both options from your configuration to use the default behavior described above. If you keep an override, specify only one of these options.
+</Aside>
+
 The `ApplePay` container provides the following configuration options:
 
 <TableWrapper nowrap={[0, 1, 2]}>
 | Option | Type | Req? | Description |
 |--------|------|------|-------------|
 | `location` | string | Yes | Location where the Apple Pay button is rendered. Possible values are: `"CHECKOUT"`, `"PRODUCT_DETAIL"`, `"CART"`, or `"MINICART"`. |
-| `getCartId` | function | Maybe | Required if `createCart` is not provided. Returns a promise that resolves to the shopper's cart ID. |
-| `createCart` | object | Maybe | Required if `getCartId` is not provided. Provides cart items when `getCartId` is not used. Must be an object with a `getCartItems` function that returns at least one cart item. Each item must include at least a `sku` (string) and `quantity` (number). See "Cart item object" for details. |
+| `getCartId` | function | No | Deprecated as of version 5.0.0. See the *Deprecated cart options* note above.<br />Returns a promise that resolves to the shopper's cart ID. |
+| `createCart` | object | No | Deprecated as of version 5.0.0. See the *Deprecated cart options* note above.<br />An object whose `getCartItems` function returns one or more cart items. Each item must include a `sku` (string) and `quantity` (number). See [Cart item object](#cart-item-object) for details. |
 | `onButtonClick` | function | No | Called when the shopper clicks the Apple Pay button. Receives a `showPaymentSheet` function, which must be called synchronously to start the Apple Pay session and display the payment sheet. If not provided, clicking the button automatically triggers the payment sheet. |
 | `onSuccess` | function | No | Called when the payment completes successfully. Receives `{ cartId: string }`. If the function returns a promise, it is awaited before marking the payment as successful in the Apple Pay sheet. If the promise rejects, the payment is marked as failed and the error is passed to `onError` (if provided). |
 | `onError` | function | No | Called when the payment flow fails or is aborted. Receives `{ name: string, message: string }`, containing localized, user-facing error details. These values can be translated using `PaymentServices.ApplePay.errors` [language definitions](/dropins/payment-services/dictionary/). |
@@ -29,7 +36,7 @@ The `ApplePay` container provides the following configuration options:
 
 ### Cart item object
 
-The cart items that `getCartItems` returns should be objects with the following properties:
+For the deprecated `createCart` override, `getCartItems` returns objects with the following properties:
 
 <TableWrapper nowrap={[0, 1, 2]}>
 | Property | Type | Req? | Description |
@@ -47,6 +54,10 @@ This container does not expose any customizable slots.
 
 ## Usage
 
+Before the shopper starts payment, ensure that `cart/data` has emitted a non-null payload containing a cart ID for `CHECKOUT`, `CART`, and `MINICART`. For `PRODUCT_DETAIL`, ensure that both `pdp/data` and `pdp/values` have been emitted.
+
+The following examples use event-based cart resolution without the deprecated `getCartId` or `createCart` options.
+
 ### Checkout page example
 
 The following example demonstrates how to use the `ApplePay` container on the checkout page.
@@ -56,19 +67,14 @@ import ApplePay from '@dropins/storefront-payment-services/containers/ApplePay.j
 import { render as PaymentServices } from '@dropins/storefront-payment-services/render.js';
 import * as orderApi from '@dropins/storefront-order/api.js';
 import { PaymentLocation } from '@dropins/storefront-payment-services/api.js';
-import { events } from '@dropins/tools/event-bus.js';
 
-const cart = events.lastPayload('checkout/initialized');
+const $content = document.createElement('div');
 
-if (cart) {
-  const $content = document.createElement('div');
-  PaymentServices.render(ApplePay, {
-    location: PaymentLocation.CHECKOUT,
-    getCartId: async () => cart.id,
-    onSuccess: () => orderApi.placeOrder(cart.id),
-    onError: (error) => { console.error(error) },
-  })($content);
-}
+PaymentServices.render(ApplePay, {
+  location: PaymentLocation.CHECKOUT,
+  onSuccess: ({ cartId }) => orderApi.placeOrder(cartId),
+  onError: (error) => { console.error(error) },
+})($content);
 ```
 
 ### Product details page example
@@ -80,24 +86,14 @@ import ApplePay from '@dropins/storefront-payment-services/containers/ApplePay.j
 import { render as PaymentServices } from '@dropins/storefront-payment-services/render.js';
 import * as orderApi from '@dropins/storefront-order/api.js';
 import { PaymentLocation } from '@dropins/storefront-payment-services/api.js';
-import { events } from '@dropins/tools/event-bus.js';
 
-const product = events.lastPayload('pdp/values');
+const $content = document.createElement('div');
 
-if (product) {
-  const $content = document.createElement('div');
-  PaymentServices.render(ApplePay, {
-    location: PaymentLocation.PRODUCT_DETAIL,
-    createCart: {
-      getCartItems: () => [{
-        sku: product.sku,
-        quantity: 1,
-      }],
-    },
-    onSuccess: ({cartId}) => orderApi.placeOrder(cartId),
-    onError: (error) => { console.error(error) },
-  })($content);
-}
+PaymentServices.render(ApplePay, {
+  location: PaymentLocation.PRODUCT_DETAIL,
+  onSuccess: ({cartId}) => orderApi.placeOrder(cartId),
+  onError: (error) => { console.error(error) },
+})($content);
 ```
 
 ### Cart and mini cart example
@@ -109,17 +105,12 @@ import ApplePay from '@dropins/storefront-payment-services/containers/ApplePay.j
 import { render as PaymentServices } from '@dropins/storefront-payment-services/render.js';
 import * as orderApi from '@dropins/storefront-order/api.js';
 import { PaymentLocation } from '@dropins/storefront-payment-services/api.js';
-import { events } from '@dropins/tools/event-bus.js';
 
-const cart = events.lastPayload('cart/data');
+const $content = document.createElement('div');
 
-if (cart) {
-  const $content = document.createElement('div');
-  PaymentServices.render(ApplePay, {
-    location: PaymentLocation.CART,
-    getCartId: async () => cart.id,
-    onSuccess: () => orderApi.placeOrder(cart.id),
-    onError: (error) => { console.error(error) },
-  })($content);
-}
+PaymentServices.render(ApplePay, {
+  location: PaymentLocation.CART,
+  onSuccess: ({ cartId }) => orderApi.placeOrder(cartId),
+  onError: (error) => { console.error(error) },
+})($content);
 ```
