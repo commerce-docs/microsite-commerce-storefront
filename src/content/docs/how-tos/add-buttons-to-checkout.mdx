@@ -58,7 +58,21 @@ Before you begin, make sure you have:
 - A working [Commerce storefront](/get-started/create-storefront/) on Edge Delivery Services
 - Familiarity with [customizing blocks](/blocks/customize-blocks/) in your code repository
 - Completed the onboarding steps described in [Payment Services installation](/dropins/payment-services/installation)
-- <Link href="https://www.npmjs.com/package/@dropins/storefront-payment-services" text="@dropins/storefront-payment-services" /> at version 5.0.0 or higher in `package.json`. The Apple Pay example uses the event-based cart behavior introduced in version 5.0.0.
+- <Link href="https://www.npmjs.com/package/@dropins/storefront-payment-services" text="@dropins/storefront-payment-services" /> at version `5.0.0-alpha002` for prerelease testing, or version 5.0.0 or later.
+
+<Aside type="note" title="Test the v5 prerelease">
+The Apple Pay example requires event-based cart resolution, available in <Link href="https://github.com/adobe-commerce/storefront-payment-services/releases/tag/v5.0.0-alpha002" text="5.0.0-alpha002" />. Earlier prereleases, including `5.0.0-beta4` and `5.0.0-alpha001`, still require explicit cart options.
+
+To update an existing storefront for testing, run these commands from its repository root:
+
+```bash
+npm install @dropins/storefront-payment-services@5.0.0-alpha002 --save-exact
+npm run install:dropins
+```
+
+The second command updates the drop-in assets served by your storefront.
+
+</Aside>
 
 ## Step-by-step
 
@@ -215,6 +229,13 @@ To add that shared slot, adapt your `blocks/commerce-checkout` block as follows:
 ### Render payment buttons in the "place order" slot
 
 This step adds PayPal, Apple Pay, and Google Pay support to `renderPaymentMethods`, each rendering its branded button into the "place order" slot added in the previous step.
+
+<Aside type="note" title="Apple Pay cart data">
+With `location: PaymentLocation.CHECKOUT`, Apple Pay reads the current cart ID from the [cart/data](/dropins/payment-services/events/#cartdata-listens) event. The storefront's Cart drop-in publishes this event. Before the shopper starts payment, ensure that it has emitted a non-null payload containing an `id`.
+
+When adapting an older integration, remove the deprecated `getCartId` and `createCart` options to use event-based cart resolution. Apple Pay no longer needs the `checkout/initialized` or `checkout/updated` lookup, its checkout-data guard, or the `isVirtualCart` option shown in older examples.
+
+</Aside>
 
 <Steps>
 1. Navigate to the `blocks/commerce-checkout/containers.js` file and make sure you have the following imports.
