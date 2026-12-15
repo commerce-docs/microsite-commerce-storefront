@@ -137,7 +137,7 @@ export function convertPage(row, rows, migrated) {
           if (descendants(node).some((child) => ['td', 'th'].includes(child.name) && attribute(child, 'rowspan') !== undefined)) throw new Error('HTML table row spans require manual conversion');
           // Markdown has no column spans; pad with empty cells so renderers keep every column.
           const cells = (cell) => [{ type: 'tableCell', children: inline(transform(cell.children)) },
-            ...Array.from({ length: Math.max(1, Number(attribute(cell, 'colspan')) || 1) - 1 }, () => ({ type: 'tableCell', children: [] }))];
+          ...Array.from({ length: Math.max(1, Number(attribute(cell, 'colspan')) || 1) - 1 }, () => ({ type: 'tableCell', children: [] }))];
           const content = descendants(node).filter((child) => child.name === 'tr').map((entry) => ({ type: 'tableRow', children: descendants(entry).filter((child) => ['td', 'th'].includes(child.name)).flatMap(cells) }));
           if (!content.length || content.some((entry) => !entry.children.length)) throw new Error('HTML table has no readable rows or cells');
           return [{ type: 'table', align: content[0].children.map(() => null), children: content }];
