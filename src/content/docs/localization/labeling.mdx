@@ -57,7 +57,9 @@ In the boilerplate code, the UI text labels in drop-in components come from the 
 There are two things to be aware of when using the `fetchPlaceholders()` function:
 
 1. **During initialization**:  
-   You must provide the path to the drop-in's placeholders file. This file is then fetched and merged into the existing placeholders object. Subsequent calls to `fetchPlaceholders()` without a path return the merged object containing all fetched labels.
+   Provide the consolidated placeholders path and a sheet name, such as `fetchPlaceholders('placeholders.json', 'cart')`. The function downloads `placeholders.json` once and selects the `cart` sheet. Named sheets share this cached document across drop-ins.
+
+   You can also provide an explicit individual path, such as `fetchPlaceholders('placeholders/cart.json')`, to fetch that file without a named sheet.
 
 2. **After initialization**:  
    You can call `fetchPlaceholders()` without a path to retrieve all initialized placeholders as a single object. This object can be accessed from a Block or anywhere else in the project.
@@ -77,11 +79,11 @@ import { fetchPlaceholders } from '../../scripts/commerce.js';
 <Task>
 ### Initialize placeholders with path
 
-During initialization, you must use the `fetchPlaceholders()` function using an argument for the path to your drop-in's placeholders file. This fetches and merges the placeholders into the global object.
+During initialization, call `fetchPlaceholders()` with the consolidated path and the name of this drop-in's sheet. This fetches and merges the sheet into the global object.
 
 ```javascript
 // Initialize placeholders for this drop-in
-const placeholders = await fetchPlaceholders('placeholders/cart.json');
+const placeholders = await fetchPlaceholders('placeholders.json', 'cart');
 
 const langDefinitions = {
   default: {
