@@ -8,7 +8,7 @@ import Link from '@components/Link.astro';
 import TableWrapper from '@components/TableWrapper.astro';
 import { Aside, Steps } from '@astrojs/starlight/components';
 
-Adobe recommends uploading product metadata into Edge Delivery Services so that it can be rendered server-side on product detail pages. This is important so that Google Merchant Center can reliably verify entries from your product sheet. Also, social media sites, which don't usually parse JavaScript, can leverage this metadata to display rich previews of your product page links.
+Adobe recommends uploading product metadata into Edge Delivery Services so that it can be rendered server-side on product detail pages. Server-rendered metadata lets Google Merchant Center reliably verify entries from your product sheet. Also, social media sites, which don't usually parse JavaScript, can leverage this metadata to display rich previews of your product page links.
 
 For how metadata fits with Edge Delivery Services crawling behavior and URLs, read [SEO overview](/setup/seo/) and [SEO indexing](/setup/seo/indexing/).
 
@@ -44,7 +44,9 @@ JavaScript Object Notation for Linked Data (JSON-LD) is a structured data format
 
 Adobe Commerce storefronts on Edge Delivery Services should include <Link href={"https://schema.org/"} text={"schema.org"} /> annotations to expose product data to search engines. This data should be included on all Commerce pages, especially PDPs and PLPs.
 
-You should compare the data available on the site before migrating to Edge Delivery Services to ensure that SKUs for all product variants are included. Use the <Link href={"https://search.google.com/test/rich-results"} text={"Rich Results Test"} /> to validate the schema.org annotations. The PDP drop-in component in the boilerplate contains an example for JSON-LD data.
+To ensure that SKUs for all product variants are included, compare the data available on the site before migrating to Edge Delivery Services. Use the <Link href={"https://search.google.com/test/rich-results"} text={"Rich Results Test"} /> to validate the schema.org annotations. The PDP drop-in component in the boilerplate contains an example for JSON-LD data.
+
+When publishing through Bring Your Own Markup (BYOM) and AEM Commerce Prerender, use plain text for JSON-LD text properties. Keep formatted content in the visible page body. For publishing behavior and security considerations, see [Keep HTML out of JSON-LD](/setup/configuration/aem-prerender/#keep-html-out-of-json-ld).
 
 <Aside type="note" title="Google Shopping and JSON-LD">
 If you are using Google Shopping features (for example, products available on `shopping.google.com`), consider schema.org annotations with critical priority. If a single JSON-LD annotation on the page is invalid, Google considers all annotations invalid.
@@ -52,7 +54,7 @@ If you are using Google Shopping features (for example, products available on `s
 
 ## Generate metadata
 
-You can use the <Link href={"https://github.com/hlxsites/aem-boilerplate-commerce/tree/main/tools/pdp-metadata"} text={"PDP Metadata Generator"} /> tool to automate the process of generating all recommended metadata. The tool fetches product data from the Catalog Service, processes it, and generates a metadata spreadsheet in `.xlsx` format. The spreadsheet can be used for the <Link href={"https://www.aem.live/docs/bulk-metadata"} text={"bulk metadata"} /> feature in Edge Delivery Services.
+Use the <Link href={"https://github.com/hlxsites/aem-boilerplate-commerce/tree/main/tools/pdp-metadata"} text={"PDP Metadata Generator"} /> tool to generate recommended metadata. The tool fetches product data from the Catalog Service and creates an `.xlsx` spreadsheet for the <Link href={"https://www.aem.live/docs/bulk-metadata"} text={"bulk metadata"} /> feature in Edge Delivery Services.
 
 <Aside type="tip" title="Prerequisites">
   - Node.js installed on your machine
@@ -89,7 +91,7 @@ See the <Link href={"https://www.aem.live/docs/bulk-metadata"} text={"bulk metad
 
 ## SKU Casing
 
-Due to a requirement in Edge Delivery Services, all product URLs must use lowercase SKUs. The boilerplate will enforce this by default.
+Due to a requirement in Edge Delivery Services, all product URLs must use lowercase SKUs. The boilerplate enforces this by default.
 
 #### Product link generation
 
@@ -109,7 +111,7 @@ Upload a `metadata.json` file to Edge Delivery Services that maps your product p
 
 #### Option B: Remove Lowercase Enforcement
 
-If you prefer to maintain uppercase SKUs in URLs, you can modify the `getProductLink` function in your boilerplate to remove the `.toLowerCase()` call, but metadata will not be applied.
+To maintain uppercase SKUs in URLs, you can modify the `getProductLink` function in your boilerplate to remove the `.toLowerCase()` call, but metadata will not be applied.
 
 ```javascript
 // In scripts/commerce.js
@@ -131,8 +133,8 @@ If you're upgrading from a previous version of the boilerplate:
 1. Review your SKUs and identify any products with uppercase SKUs.
 1. Choose an implementation strategy between metadata publishing or removing lowercase enforcement.
 1. Update product links so all commerce components use the centralized `getProductLink` function.
-1. Test thoroughly: validate metadata generation and URL consistency.
-1. Monitor performance: track SEO metrics and page load times.
+1. Test thoroughly: Validate metadata generation and URL consistency.
+1. Monitor performance: Track SEO metrics and page load times.
 
 </Steps>
 
