@@ -1,0 +1,54 @@
+---
+title: InvoiceDetails container
+description: Display an invoice and download its PDF in an Adobe Commerce storefront.
+---
+
+import TableWrapper from '@components/TableWrapper.astro';
+
+The `InvoiceDetails` container displays one invoice, including its status, billing and shipping addresses, line items, totals, and PDF download action.
+
+The container renders data from the Order drop-in. It does not query a separate invoice service or calculate line-item totals.
+
+## Configuration
+
+<TableWrapper nowrap={[0,1]}>
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `className` | `string` | No | Additional CSS classes to apply to the container. |
+| `invoiceRef` | `string` | Yes | Invoice number to display. |
+| `orderData` | `OrderDataModel` | No | Existing order data used as an initial value or fallback. |
+| `routeInvoicesList` | `() => string` | No | Returns the URL for the associated invoice list or order page. |
+| `onDownloadPdf` | `() => void` | No | Runs after the shopper starts the PDF download action. |
+| `getInvoicePdfBranding` | `() => InvoicePdfBranding \| undefined \| Promise<InvoicePdfBranding \| undefined>` | No | Provides optional PDF branding from the storefront host. |
+
+</TableWrapper>
+
+## PDF branding
+
+The host can provide a logo, store name, and address lines through `getInvoicePdfBranding`. The storefront host owns this configuration. It does not synchronize with PDF branding settings in Adobe Commerce Admin.
+
+To leave the PDF unbranded, return `undefined` or omit `getInvoicePdfBranding`.
+
+```javascript
+import { render as orderRenderer } from '@dropins/storefront-order/render.js';
+import { InvoiceDetails } from '@dropins/storefront-order/containers/InvoiceDetails.js';
+
+await orderRenderer.render(InvoiceDetails, {
+  invoiceRef,
+  routeInvoicesList: () => `/customer/order-details?orderRef=${orderRef}`,
+  getInvoicePdfBranding: async () => ({
+    logoDataUrl: logoDataUrl,
+    storeName: 'Example Merchant',
+    addressLines: ['123 Example Street', 'Austin, TX 78701'],
+  }),
+})(block);
+```
+
+Replace `invoiceRef`, `orderRef`, and `logoDataUrl` with values from the current page and storefront configuration. `logoDataUrl` must contain an embedded PNG data URL.
+
+## Backend requirements
+
+Deploy a backend that exposes `Invoice.status`, `InvoiceItemInterface.tax_amount`, and `InvoiceItemInterface.row_total`. Deploy the compatible backend schema before the updated storefront. An older schema can reject invoice queries used by this container and by `OrderInvoices`.
+
+The Order drop-in uses the stored line-item row total. The container does not recalculate the subtotal. Valid zero amounts remain zero. When an amount is unavailable, the container shows an em dash.

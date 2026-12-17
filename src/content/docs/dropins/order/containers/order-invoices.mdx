@@ -1,0 +1,40 @@
+---
+title: OrderInvoices container
+description: Display the invoices associated with an Adobe Commerce order.
+---
+
+import TableWrapper from '@components/TableWrapper.astro';
+
+The `OrderInvoices` container displays the invoices associated with one order. A shopper can select an invoice to open its details page.
+
+The container provides loading, empty, and error states for the invoice request. It does not fetch invoice data directly or calculate invoice totals.
+
+## Configuration
+
+<TableWrapper nowrap={[0,1]}>
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `className` | `string` | No | Additional CSS classes to apply to the container. |
+| `orderData` | `OrderDataModel` | No | Existing order data used as an initial value or fallback. |
+| `routeInvoiceDetails` | `(invoice: OrderInvoiceModel, orderNumber: string) => string` | No | Returns the invoice-details URL for the selected invoice. |
+
+</TableWrapper>
+
+## Usage
+
+```javascript
+import { render as orderRenderer } from '@dropins/storefront-order/render.js';
+import { OrderInvoices } from '@dropins/storefront-order/containers/OrderInvoices.js';
+
+await orderRenderer.render(OrderInvoices, {
+  routeInvoiceDetails: (invoice, orderNumber) =>
+    `/customer/invoice-details?orderRef=${orderNumber}&invoiceRef=${invoice.number}`,
+})(block);
+```
+
+Replace the sample path with the invoice-details route in your storefront. `invoice.number` identifies the invoice. `orderNumber` identifies the associated order.
+
+## Backend requirements
+
+Deploy a backend that exposes `Invoice.status`, `InvoiceItemInterface.tax_amount`, and `InvoiceItemInterface.row_total`. Deploy the compatible backend schema before the updated storefront. An older schema can reject the shared invoice query used by this container and `InvoiceDetails`.
