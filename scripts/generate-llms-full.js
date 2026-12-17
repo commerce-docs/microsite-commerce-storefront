@@ -378,11 +378,12 @@ function extractIframeSrc(content) {
   return null;
 }
 
+// Matches fenced code, which is kept, or an MDX import statement, which is removed.
+const FENCE_OR_IMPORT =
+  /^[ \t]*(`{3,}|~{3,})[^\n]*\n[\s\S]*?^[ \t]*\1[ \t]*$|^import\s+(?:[\w*\s,]*\{[^}]*\}[^\n]*|[^\n]*)(?:\r?\n|$)/gm;
+
 function removeImports(content) {
-  let result = content.replace(/^import\s+.*?from\s+['"].*?['"];?\r?\n/gm, '');
-  result = result.replace(/^import\s+\{[^}]*\}\s+from\s+['"].*?['"];?\r?\n/gm, '');
-  result = result.replace(/^import\s+.*?;?\r?\n/gm, '');
-  return result;
+  return content.replace(FENCE_OR_IMPORT, (match, fence) => (fence ? match : ''));
 }
 
 function buildImportMap(content) {
@@ -542,22 +543,26 @@ function expandDiagramComponents(content) {
     const innerStart = codeIdx + marker.length;
     const innerEnd = result.indexOf('`}', innerStart);
     if (innerEnd === -1) { pos = tagStart + 8; continue; }
-    const closeIdx = result.indexOf('/>', innerEnd);
-    if (closeIdx === -1) { pos = tagStart + 8; continue; }
+    const tagEnd = result.indexOf('>', innerEnd + 2);
+    if (tagEnd === -1) { pos = tagStart + 8; continue; }
+    // A paired tag (<Diagram code={...}></Diagram>) has no '/>'; searching for one would reach the next tag.
+    const selfClosing = result[tagEnd - 1] === '/';
+    const closeIdx = selfClosing ? tagEnd + 1 : result.indexOf('</Diagram>', tagEnd) + '</Diagram>'.length;
+    if (closeIdx < tagEnd) { pos = tagStart + 8; continue; }
     const mermaidCode = result.slice(innerStart, innerEnd);
-    const attrRegion = result.slice(tagStart, innerStart);
-    const captionMatch = attrRegion.match(/\bcaption=["']([^"']*)["']/);
-    const caption = captionMatch ? `\n\n*${captionMatch[1]}*` : '';
+    const attrRegion = result.slice(tagStart, innerStart) + result.slice(innerEnd + 2, tagEnd);
+    const captionMatch = attrRegion.match(/\bcaption=(?:"([^"]*)"|'([^']*)')/);
+    const caption = captionMatch ? `\n\n*${captionMatch[1] ?? captionMatch[2]}*` : '';
     const replacement = `\n\n\`\`\`mermaid\n${mermaidCode.trim()}\n\`\`\`${caption}\n\n`;
-    result = result.slice(0, tagStart) + replacement + result.slice(closeIdx + 2);
+    result = result.slice(0, tagStart) + replacement + result.slice(closeIdx);
     pos = tagStart + replacement.length;
   }
 
   // Paired image/content variant: <Diagram caption="...">content</Diagram>
   result = result.replace(/<Diagram\b([^>]*)>([\s\S]*?)<\/Diagram>/g, (_, attrs, body) => {
-    const captionMatch = attrs.match(/\bcaption=["']([^"']*)["']/);
+    const captionMatch = attrs.match(/\bcaption=(?:"([^"]*)"|'([^']*)')/);
     const inner = body.trim();
-    return captionMatch ? `\n\n${inner}\n\n*${captionMatch[1]}*\n\n` : `\n\n${inner}\n\n`;
+    return captionMatch ? `\n\n${inner}\n\n*${captionMatch[1] ?? captionMatch[2]}*\n\n` : `\n\n${inner}\n\n`;
   });
 
   return result;
@@ -697,8 +702,8 @@ function unwrapLinkComponents(content) {
 
 function unwrapAsideBlocks(content) {
   return content.replace(/<Aside([^>]*)>([\s\S]*?)<\/Aside>/g, (match, attrs, body) => {
-    const titleMatch = attrs.match(/title=["']([^"']*)["']/);
-    const title = titleMatch ? titleMatch[1].trim() : '';
+    const titleMatch = attrs.match(/title=(?:"([^"]*)"|'([^']*)')/);
+    const title = titleMatch ? (titleMatch[1] ?? titleMatch[2]).trim() : '';
     const inner = body.trim();
     if (title) {
       return `\n\n> **${title}** ${inner}\n\n`;
@@ -838,8 +843,9 @@ function processFile(filePath, relativePath) {
     const importMap = buildImportMap(content);
 
     let processed = removeFrontmatter(content);
-    processed = removeImports(processed);
+    // Expand <Code> components first so their import lines are fenced and kept.
     processed = expandVisualMdxContent(processed, iframeSrc);
+    processed = removeImports(processed);
     processed = expandScreenshotComponents(processed, importMap, filePath);
     processed = expandCodeIncludeComponents(processed, importMap, filePath);
     processed = unwrapLinkComponents(processed);
