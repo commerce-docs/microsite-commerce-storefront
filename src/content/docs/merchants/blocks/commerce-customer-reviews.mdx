@@ -1,0 +1,65 @@
+---
+title: Commerce Customer Reviews
+description: Show signed-in customers their approved product review history in an account page.
+sidebar:
+  label: Customer Reviews
+---
+
+import TableWrapper from '@components/TableWrapper.astro';
+import { Aside } from '@astrojs/starlight/components';
+
+The **Commerce Customer Reviews** block shows a signed-in shopper's approved product reviews. Use it on the account landing page or on a dedicated reviews page.
+
+<Aside type="caution">
+
+Before you publish this block, confirm that the backend supports the approved-review filter for customer review history. The backend must exclude pending and rejected reviews before it calculates pagination and totals.
+
+</Aside>
+
+## Configuration
+
+For a dedicated reviews page, add this table:
+
+<TableWrapper nowrap={[0]}>
+
+| Commerce Customer Reviews | |
+| --- | --- |
+| Page size | 10 |
+| Minified view | false |
+| Reviews page | /customer/reviews |
+
+</TableWrapper>
+
+For the account landing page, add a second block with this configuration:
+
+<TableWrapper nowrap={[0]}>
+
+| Commerce Customer Reviews | |
+| --- | --- |
+| Page size | 3 |
+| Minified view | true |
+| Reviews page | /customer/reviews |
+
+</TableWrapper>
+
+- **Page size**: The number of reviews per page. It accepts an integer from 1 through 50. The default is 10 for full view and 3 for minified view.
+- **Minified view**: Shows a recent-reviews summary without paging or review details. Set it to `true` on the account landing page.
+- **Reviews page**: The authored account page that shows the full review history. Use a root-relative path or an HTTP(S) URL.
+
+## Add account navigation
+
+Add a **My Product Reviews** link to the existing `/customer/sidebar-fragment` document. Link it to the dedicated reviews page and keep the other account entries.
+
+The Account Sidebar block hides the reviews entry when product reviews are disabled in the Commerce store configuration. If the configuration request fails, it hides only that entry and keeps the remaining account links available.
+
+## Page behavior
+
+Signed-out shoppers are redirected to the account sign-in page. Full view shows the customer’s review history, paging, and in-memory review details. The dedicated page title should be **My Product Reviews**.
+
+Minified view shows the three most recent approved reviews on the account landing page and a **View all reviews** card that links to the reviews page.
+
+The block shows only the signed-in customer's approved reviews. Pending and rejected reviews do not appear or affect pagination. If the backend does not support the required filter, show an error instead of retrying an unfiltered query.
+
+## Localize labels
+
+Merge `Account.ProductReviews.*` labels into the existing Account placeholder sheet. Keep the other Account labels in that sheet.

@@ -272,6 +272,7 @@ export function generateSidebar() {
               items: [
                 { label: 'Product Details', link: '/merchants/blocks/product-details/' },
                 { label: 'Product List Page', link: '/merchants/blocks/product-list-page/' },
+                { label: 'Product Reviews', link: '/merchants/blocks/product-reviews/' },
               ],
             },
             {
@@ -310,6 +311,10 @@ export function generateSidebar() {
                 {
                   label: 'Customer Information',
                   link: '/merchants/blocks/commerce-customer-information/',
+                },
+                {
+                  label: 'Customer Reviews',
+                  link: '/merchants/blocks/commerce-customer-reviews/',
                 },
                 {
                   label: 'Forgot Password',
