@@ -306,7 +306,7 @@ export default async function decorate(block) {
 
 ### Error handling
 
-Handle errors gracefully with try/catch blocks and user notifications:
+Wrap calls that can fail in `try`/`catch` blocks, and tell the shopper what went wrong. In this example, the mini cart shows a red error banner when a product can't load in the edit modal. The `showMessage()` helper renders the banner. For the full helper, see [Add messages to mini cart](/how-tos/add-messages-to-mini-cart/).
 
 ```js title="blocks/commerce-mini-cart/commerce-mini-cart.js"
 import createMiniPDP from '../../scripts/components/commerce-mini-pdp/commerce-mini-pdp.js';
@@ -317,14 +317,9 @@ export default async function decorate(block) {
   const placeholders = await fetchPlaceholders();
   let currentModal = null;
 
-  // Custom message display function
-  const showMessage = (message) => {
-    const messageEl = block.querySelector('.mini-cart__message');
-    if (messageEl) {
-      messageEl.textContent = message;
-      messageEl.classList.add('visible');
-      setTimeout(() => messageEl.classList.remove('visible'), 3000);
-    }
+  // Renders an AlertBanner at the top of the mini cart
+  const showMessage = async (message, { variant = 'success', autoDismiss = true } = {}) => {
+    // ...
   };
 
   async function handleEditButtonClick(cartItem) {
@@ -342,7 +337,9 @@ export default async function decorate(block) {
       console.error('Error opening mini PDP modal:', error);
       
       // Show error message using mini-cart's message system
-      showMessage(placeholders?.Global?.ProductLoadError || 'Failed to load product');
+      showMessage(placeholders?.Global?.ProductLoadError, {
+        variant: 'warning',
+      });
     }
   }
   
@@ -351,7 +348,7 @@ export default async function decorate(block) {
 ```
 
 <Aside type="note" title="Always provide feedback">
-Always provide feedback to users when operations fail. The example shows how to define a custom message function, but you can also use the `InLineAlert` component from `@dropins/tools/components.js` for consistent error messaging.
+Always provide feedback to users when operations fail. The mini cart shows errors with the SDK [`AlertBanner`](/sdk/components/alertbanner/) component. It uses the red `warning` variant because `AlertBanner` has no `error` variant. For a message tied to a specific field or section, use [`InLineAlert`](/sdk/components/inlinealert/).
 </Aside>
 
 ## What the boilerplate provides
