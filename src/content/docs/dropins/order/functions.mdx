@@ -279,7 +279,9 @@ On a non-aborted network failure, emits `order/error` with `source: 'auth'`, `ty
 
 ### Returns
 
-Returns a normalized `OrderInvoicesModel`, or `null` when the response contains no matching order. A matching order without invoices returns an empty `invoices` array. Network failures reject the promise. The current implementation does not explicitly reject GraphQL `errors` in a resolved response; if that response has no order data, it can return `null` instead. Verify schema compatibility before interpreting an empty or not-found state as missing invoice data.
+Returns an `OrderInvoicesModel` with the response data mapped to the drop-in's model, or `null` when no order matches. A matching order without invoices returns an empty `invoices` array.
+
+Network failures reject the promise. However, the current implementation does not explicitly reject responses containing GraphQL `errors`. If such a response has no order data, the function can return `null` instead. Verify schema compatibility before treating an empty or not-found state as evidence that invoice data is missing.
 
 ```typescript
 interface OrderInvoicesModel {
@@ -290,7 +292,9 @@ interface OrderInvoicesModel {
 
 Each invoice contains its `id`, `number`, `status`, `comments`, `items`, and `total`. Items include `id`, `productSku`, `productName`, `quantityInvoiced`, `productSalePrice`, nullable `taxAmount`, nullable `rowTotal`, and optional `discounts`. Totals include `subtotal`, `grandTotal`, `baseGrandTotal`, `taxes`, optional `shippingHandling`, and `discounts`. Money values contain `value` and `currency`. A zero item-tax amount is distinct from a `null` amount, which means item tax is unavailable.
 
-`rowTotal` maps to GraphQL `row_total`: the stored subtotal for that invoice line and invoiced quantity, excluding tax and before discounts, in the invoice's order/display currency. The storefront preserves the returned amount rather than multiplying unit price by quantity. A valid zero is formatted as money; null or missing values display an em dash without a calculated fallback. A backend that converts missing stored totals to zero cannot preserve that distinction for the storefront.
+`rowTotal` maps to GraphQL `row_total`, the stored subtotal for that invoice line and invoiced quantity. It excludes tax, is before discounts, and uses the invoice's order/display currency. The storefront preserves the returned amount rather than multiplying unit price by quantity.
+
+A valid zero is formatted as money. Null or missing values display an em dash without a calculated fallback. If the backend converts missing stored totals to zero, the storefront cannot distinguish them from valid zero amounts.
 
 The query requires a Storefront Compatibility (SCP) endpoint exposing `Invoice.status`, `InvoiceItemInterface.tax_amount`, and `InvoiceItemInterface.row_total`. Use SCP **4.7.22**, **4.8.34**, or **4.9.9**, or a later compatible patch on the corresponding release line. These versions add stored invoice-item row totals in addition to status and item tax. The earlier status/item-tax minimums, 4.7.21, 4.8.33, and 4.9.8, do not provide row-total support. Deploy the compatible schema before this drop-in update: older schemas reject the entire invoice query. See the [invoice data limitations](/dropins/order/containers/invoice-details/#current-data-limitations).
 
