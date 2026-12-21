@@ -99,7 +99,7 @@ The feature defines no events of its own. It relies on events from neighboring d
 The feature exposes two key read patterns:
 
 1. `getCompanyAddressBookConfig`: returns only the two settings, without the address list. It never throws; any failure resolves to both settings `false`. Use it when you only need to know whether the address book is on, such as navigation, page titles, and feature gates.
-1. `getCompanyAddressBook`: returns the two settings together with the address list in one request. It throws on network and GraphQL errors, apart from a missing company default address, which it tolerates. Use it when you also need the addresses, such as a checkout gate that counts shipping and billing addresses.
+1. `getCompanyAddressBook`: returns the two settings together with the address list. Pass `{ fetchAll: true }` to retrieve every page and combine the addresses into one response. It throws on network and GraphQL errors, apart from a missing company default address, which it tolerates. Use it when you also need all addresses, such as a checkout gate or address matcher that counts or compares shipping and billing addresses.
 
 Write operations are separate from personal-address writes and include `createCompanyAddress`, `updateCompanyAddress`, `deleteCompanyAddress`, and `setDefaultCompanyAddress`.
 
@@ -157,7 +157,8 @@ Because the two rules differ, evaluate shipping and billing separately when you 
 ```js
 import { getCompanyAddressBook } from '@dropins/storefront-account/api.js';
 
-const book = await getCompanyAddressBook();
+// Retrieve every company address so addresses beyond the first page affect the gate.
+const book = await getCompanyAddressBook({ fetchAll: true });
 const items = book?.addresses?.items ?? [];
 
 const hasShippingAddress = items.some((item) => item.addressType === 'SHIPPING');
@@ -212,7 +213,7 @@ The `Addresses` container from the Account drop-in (`@dropins/storefront-account
 
 ### What changes when the book is enabled
 
-- **The dataset changes.** The container fetches the company address book instead of the customer's personal addresses, in a single request that also returns the two settings. If that request fails or access is denied, it falls back to the personal-address flow rather than rendering an error.
+- **The dataset changes.** The container fetches the company address book instead of the customer's personal addresses. It retrieves addresses across pages in the full and selectable views. The request also returns the two settings. If that request fails or access is denied, it falls back to the personal-address flow rather than rendering an error.
 - **The heading changes.** A storefront is expected to title the page Company Addresses rather than Addresses, based on the setting and the view permission together.
 - **The default tags change.** On the company card they read DEFAULT SHIPPING and DEFAULT BILLING. A personal list keeps the shorter SHIPPING and BILLING. In a selectable checkout list covering only one purpose, the tag collapses to DEFAULT.
 - **The form changes.** Instead of the two personal default checkboxes, it carries a Shipping Address and a Billing Address checkbox that fix the address type, plus a single default checkbox whose label follows the chosen type. Because a company address is either the default shipping or the default billing address, only one type can be chosen. The type checkboxes fix the address type at creation and are disabled on edit, because the type cannot be changed afterward. An address created without a type is treated as SHIPPING. The container also injects a Nickname field when the store's attribute form does not already render one.
