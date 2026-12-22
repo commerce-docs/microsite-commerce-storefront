@@ -11,7 +11,7 @@ import Tasks from '@components/Tasks.astro';
 import Task from '@components/Task.astro';
 import Diagram from '@components/Diagram.astro';
 
-The mini cart block already includes inline feedback messages by default: a brief message flashes at the top of the mini cart when a shopper adds or updates a product, then disappears automatically. This how-to explains how those default messages work, then shows you how to build a custom overlay-style alternative that displays the same feedback centered over the mini cart with a semi-transparent background.
+The mini cart block already includes inline feedback messages by default. When a shopper adds or updates a product, a message banner appears at the top of the mini cart, then closes automatically. This how-to explains how those default messages work, then shows you how to build a custom overlay-style alternative that displays the same feedback centered over the mini cart with a semi-transparent background.
 
 ## What you'll edit or create
 
@@ -24,11 +24,15 @@ The mini cart block already includes inline feedback messages by default: a brie
 
 By the end of this how-to, you'll have:
 
-- An understanding of the inline messages that already ship by default in `commerce-mini-cart.js`, flashing at the top of the mini cart for a few seconds after a cart update.
+- An understanding of the inline messages that already ship by default in `commerce-mini-cart.js`. They render the SDK [`AlertBanner`](/sdk/components/alertbanner/) component at the top of the mini cart after a cart update.
 - A custom overlay variant of the same messages, styled through `commerce-mini-cart.css`, that appears centered over the mini cart instead of inline.
 - Message text and display duration driven by the content placeholders sheet and the `cart/product/added` and `cart/product/updated` events, for either variant.
 
-Inline messages already appear at the top of the mini cart by default for a brief period (three seconds) and then automatically disappear, providing immediate feedback to users about their cart actions.
+By default, inline messages appear at the top of the mini cart and close after three seconds. Shoppers can also close a message with its dismiss button.
+
+- **Success messages**: Add and update messages use the green `success` variant of `AlertBanner`.
+- **Error messages**: When product editing is turned on (`enable-updating-product`) and a product can't load in the edit modal, the mini cart shows the `Global.ProductLoadError` placeholder text. It uses the red `warning` variant because `AlertBanner` has no `error` variant.
+- **Accessibility**: Success messages use `role="status"`, so screen readers announce them without interrupting. Error messages use `role="alert"`, so screen readers announce them right away.
 
 <Diagram caption="Minicart inline message">
   ![Minicart inline message](@images/dropins/cart/minicart-inline.png)
@@ -43,13 +47,14 @@ If you'd rather show that same feedback as an overlay, build a custom variant th
 You can customize the appearance and behavior of either variant by modifying the following:
 
 - **Message text**: Update the translations in the content placeholders sheet under the `Global.MiniCartAddedMessage` and `Global.MiniCartUpdatedMessage` keys.
-- **Message styling**: Modify the CSS classes in `commerce-mini-cart.css`. The styles use design tokens (prefixed with `--`) to maintain consistency with the design system. The overlay variant can be customized as follows:
+- **Message styling**: The inline banner gets its colors, icon, and padding from the `AlertBanner` variant. Use `commerce-mini-cart.css` to change the space around it. The overlay styles use design tokens (prefixed with `--`) to stay consistent with the design system. The overlay variant can be customized as follows:
    - Background opacity using the alpha value in the overlay's `background-color` (the sample below uses 50%)
    - Message position using the `top`, `left`, and `transform` properties
    - Colors, spacing, shadows, and other visual properties using design tokens
 
 - **Message position**: For inline messages, change where the message appears in the mini cart by modifying the insertion point in the DOM.
-- **Display duration**: Change the timeout value in the `showMessage` function (default is 3000ms).
+- **Message type**: For inline messages, pass `{ variant: 'warning' }` to `showMessage()` to show a red error. Pass `{ autoDismiss: false }` to keep a message open until the shopper closes it.
+- **Display duration**: Change the timeout value in the `showMessage` function (default is 3000 ms).
 
 ## Prerequisites
 
@@ -94,20 +99,17 @@ const MESSAGES = {
 <Task>
 ### Create the appropriate message containers
 
-Inline messages require a container for the update message and a shadow wrapper to display the message. Overlay messages require an overlay container and a message container.
+Inline messages need one container. The `AlertBanner` renders inside it. The container stops click events from bubbling up. Without this, the header treats a click on the dismiss button as a click outside the mini cart and closes the mini cart. Overlay messages need an overlay container and a message container.
 
 <Tabs>
 <TabItem label="Inline messages">
 
 ```javascript
-// Create a container for the update message
-const updateMessage = document.createElement('div');
-updateMessage.className = 'commerce-mini-cart__update-message';
-
-// Create a shadow wrapper
-const shadowWrapper = document.createElement('div');
-shadowWrapper.className = 'commerce-mini-cart__message-wrapper';
-shadowWrapper.appendChild(updateMessage);
+// Create a container for the AlertBanner messages
+const messageContainer = document.createElement('div');
+messageContainer.className = 'commerce-mini-cart__message';
+// Dismissing detaches the button before the header's outside-click handler runs
+messageContainer.addEventListener('click', (event) => event.stopPropagation());
 ```
 </TabItem>
 <TabItem label="Overlay messages">
@@ -119,7 +121,7 @@ overlay.className = 'commerce-mini-cart__overlay';
 
 // Create a message container
 const messageContainer = document.createElement('div');
-messageContainer.className = 'commerce-mini-cart__message';
+messageContainer.className = 'commerce-mini-cart__overlay-message';
 
 overlay.appendChild(messageContainer);
 ```
@@ -135,16 +137,55 @@ Create a function that displays the message in the container and then hides it a
 
 <Tabs>
 <TabItem label="Inline messages">
+
 ```javascript
-const showMessage = (message) => {
-  updateMessage.textContent = message;
-  updateMessage.classList.add('commerce-mini-cart__update-message--visible');
-  shadowWrapper.classList.add('commerce-mini-cart__message-wrapper--visible');
-  setTimeout(() => {
-    updateMessage.classList.remove('commerce-mini-cart__update-message--visible');
-    shadowWrapper.classList.remove('commerce-mini-cart__message-wrapper--visible');
-  }, 3000);
+import {
+  AlertBanner,
+  Icon,
+  provider as UI,
+} from '@dropins/tools/components.js';
+import { h } from '@dropins/tools/preact.js';
+
+let currentMessage = null;
+let messageTimeout = null;
+
+const hideMessage = () => {
+  clearTimeout(messageTimeout);
+  currentMessage?.remove();
+  currentMessage = null;
 };
+
+// AlertBanner has no error variant: 'warning' is the red one.
+const showMessage = async (message, { variant = 'success', autoDismiss = true } = {}) => {
+  hideMessage();
+  if (!message) return;
+
+  const isError = variant === 'warning';
+  currentMessage = await UI.render(AlertBanner, {
+    variant,
+    icon: h(Icon, { source: isError ? 'WarningWithCircle' : 'CheckWithCircle' }),
+    message: h('span', null, message),
+    role: isError ? 'alert' : 'status',
+    'aria-live': isError ? 'assertive' : 'polite',
+    onDismiss: hideMessage,
+  })(messageContainer);
+
+  if (autoDismiss) {
+    messageTimeout = setTimeout(hideMessage, 3000);
+  }
+};
+```
+
+The important parts:
+
+- **`hideMessage()`**: Clears the timer and removes the current banner. `showMessage()` calls it first, so only one message shows at a time. The banner's dismiss button calls it too.
+- **`variant`**: Optional. Defaults to `'success'`, which is green. Pass `'warning'` for errors; it's red and uses a warning icon.
+- **`autoDismiss`**: Optional. Defaults to `true`, which closes the message after three seconds. Pass `false` to keep the message open until the shopper closes it.
+
+For example, the mini cart shows a product load error like this:
+
+```javascript
+showMessage(placeholders?.Global?.ProductLoadError, { variant: 'warning' });
 ```
 </TabItem>
 <TabItem label="Overlay messages">
@@ -190,10 +231,10 @@ Add the message container to the mini cart block to display the messages.
 // Find the products container and add the message div at the top
 const productsContainer = block.querySelector('.cart-mini-cart__products');
 if (productsContainer) {
-  productsContainer.insertBefore(shadowWrapper, productsContainer.firstChild);
+  productsContainer.insertBefore(messageContainer, productsContainer.firstChild);
 } else {
   console.info('Products container not found, appending message to block');
-  block.appendChild(shadowWrapper);
+  block.appendChild(messageContainer);
 }
 ```
 </TabItem>
@@ -213,26 +254,14 @@ Add styles to your `commerce-mini-cart.css` file.
 
 <Tabs>
 <TabItem label="Inline messages">
-```css
-.commerce-mini-cart__update-message {
-  display: none;
-  font: var(--type-body-2-default-font);
-  letter-spacing: var(--type-body-2-default-letter-spacing);
-}
 
-.commerce-mini-cart__message-wrapper {
-  background-color: var(--color-positive-200);
-  border-radius: var(--shape-border-radius-1);
-  padding: var(--spacing-xsmall);
-  display: none;
+```css
+.commerce-mini-cart__message:not(:empty) {
   margin-bottom: var(--spacing-small);
 }
-
-.commerce-mini-cart__message-wrapper--visible,
-.commerce-mini-cart__update-message--visible {
-  display: block;
-}
 ```
+
+`AlertBanner` provides its own colors, icon, and padding, so this rule only adds space below a visible message. The `:not(:empty)` selector skips the space when no message shows.
 </TabItem>
 <TabItem label="Overlay messages">
 ```css
@@ -245,7 +274,7 @@ Add styles to your `commerce-mini-cart.css` file.
   border-radius: var(--shape-border-radius-1);
 }
 
-.commerce-mini-cart__message {
+.commerce-mini-cart__overlay-message {
   background-color: var(--color-positive-200);
   border-radius: var(--shape-border-radius-1);
   padding: var(--spacing-small);
@@ -280,6 +309,12 @@ Here's a complete example of implementing inline and overlay messages in your `c
 import { render as provider } from '@dropins/storefront-cart/render.js';
 import MiniCart from '@dropins/storefront-cart/containers/MiniCart.js';
 import { events } from '@dropins/tools/event-bus.js';
+import {
+  AlertBanner,
+  Icon,
+  provider as UI,
+} from '@dropins/tools/components.js';
+import { h } from '@dropins/tools/preact.js';
 
 // Initializers
 import '../../scripts/initializers/cart.js';
@@ -302,23 +337,39 @@ export default async function decorate(block) {
     UPDATED: placeholders?.Global?.MiniCartUpdatedMessage,
   };
 
-  // Create a container for the update message
-  const updateMessage = document.createElement('div');
-  updateMessage.className = 'commerce-mini-cart__update-message';
+  // Create a container for the AlertBanner messages
+  const messageContainer = document.createElement('div');
+  messageContainer.className = 'commerce-mini-cart__message';
+  // Dismissing detaches the button before the header's outside-click handler runs
+  messageContainer.addEventListener('click', (event) => event.stopPropagation());
 
-  // Create shadow wrapper
-  const shadowWrapper = document.createElement('div');
-  shadowWrapper.className = 'commerce-mini-cart__message-wrapper';
-  shadowWrapper.appendChild(updateMessage);
+  let currentMessage = null;
+  let messageTimeout = null;
 
-  const showMessage = (message) => {
-    updateMessage.textContent = message;
-    updateMessage.classList.add('commerce-mini-cart__update-message--visible');
-    shadowWrapper.classList.add('commerce-mini-cart__message-wrapper--visible');
-    setTimeout(() => {
-      updateMessage.classList.remove('commerce-mini-cart__update-message--visible');
-      shadowWrapper.classList.remove('commerce-mini-cart__message-wrapper--visible');
-    }, 3000);
+  const hideMessage = () => {
+    clearTimeout(messageTimeout);
+    currentMessage?.remove();
+    currentMessage = null;
+  };
+
+  // AlertBanner has no error variant: 'warning' is the red one.
+  const showMessage = async (message, { variant = 'success', autoDismiss = true } = {}) => {
+    hideMessage();
+    if (!message) return;
+
+    const isError = variant === 'warning';
+    currentMessage = await UI.render(AlertBanner, {
+      variant,
+      icon: h(Icon, { source: isError ? 'WarningWithCircle' : 'CheckWithCircle' }),
+      message: h('span', null, message),
+      role: isError ? 'alert' : 'status',
+      'aria-live': isError ? 'assertive' : 'polite',
+      onDismiss: hideMessage,
+    })(messageContainer);
+
+    if (autoDismiss) {
+      messageTimeout = setTimeout(hideMessage, 3000);
+    }
   };
 
   // Add event listeners for cart updates
@@ -342,10 +393,10 @@ export default async function decorate(block) {
   // Find the products container and add the message div at the top
   const productsContainer = block.querySelector('.cart-mini-cart__products');
   if (productsContainer) {
-    productsContainer.insertBefore(shadowWrapper, productsContainer.firstChild);
+    productsContainer.insertBefore(messageContainer, productsContainer.firstChild);
   } else {
     console.info('Products container not found, appending message to block');
-    block.appendChild(shadowWrapper);
+    block.appendChild(messageContainer);
   }
 
   return block;
@@ -395,7 +446,7 @@ export default async function decorate(block) {
 
   // Create message container
   const messageContainer = document.createElement('div');
-  messageContainer.className = 'commerce-mini-cart__message';
+  messageContainer.className = 'commerce-mini-cart__overlay-message';
 
   overlay.appendChild(messageContainer);
   block.appendChild(overlay);
@@ -426,23 +477,8 @@ And here's the accompanying CSS file (`commerce-mini-cart.css`):
 <Tabs>
 <TabItem label="Inline messages">
 ```css
-.commerce-mini-cart__update-message {
-  display: none;
-  font: var(--type-body-2-default-font);
-  letter-spacing: var(--type-body-2-default-letter-spacing);
-}
-
-.commerce-mini-cart__message-wrapper {
-  background-color: var(--color-positive-200);
-  border-radius: var(--shape-border-radius-1);
-  padding: var(--spacing-xsmall);
-  display: none;
+.commerce-mini-cart__message:not(:empty) {
   margin-bottom: var(--spacing-small);
-}
-
-.commerce-mini-cart__message-wrapper--visible,
-.commerce-mini-cart__update-message--visible {
-  display: block;
 }
 ```
 </TabItem>
@@ -457,7 +493,7 @@ And here's the accompanying CSS file (`commerce-mini-cart.css`):
   border-radius: var(--shape-border-radius-1);
 }
 
-.commerce-mini-cart__message {
+.commerce-mini-cart__overlay-message {
   background-color: var(--color-positive-200);
   border-radius: var(--shape-border-radius-1);
   padding: var(--spacing-small);
@@ -484,4 +520,5 @@ And here's the accompanying CSS file (`commerce-mini-cart.css`):
 ## Related
 
 - [MiniCart container](/dropins/cart/containers/mini-cart/) — reference for the mini cart you extended.
+- [AlertBanner](/sdk/components/alertbanner/) — the SDK component that renders the default inline messages.
 - [Slots](/dropins/cart/slots/) — the slot used to inject messages.
