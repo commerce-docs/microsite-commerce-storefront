@@ -151,7 +151,9 @@ $placeOrder.before(giftOptionsField);
 <Task>
 ### Add handler for gift message submission
 
-Now that the UI is in place, add a handler that saves the gift message. The handler uses the `fetchGraphQl()` function from the cart drop-in to send a GraphQL mutation, then refreshes the cart. Add it after the code from the previous step:
+Now that the UI is in place, add a handler that saves the gift message. The handler uses the `fetchGraphQl()` function from the cart drop-in to send a GraphQL mutation, then refreshes the cart.
+
+The mutation replaces all the gift options on the cart, not only the message. To keep the shopper's gift receipt, printed card, and gift wrapping choices, the handler reads them from the latest `cart/data` event and sends them again. Add the handler after the code from the previous step:
 
 ```js title='blocks/commerce-checkout/commerce-checkout.js'
 giftOptionsField.submitGiftMessageHandler = async (event) => {
@@ -159,19 +161,26 @@ giftOptionsField.submitGiftMessageHandler = async (event) => {
 
   // Read the form before the loading state disables its fields.
   const formData = new FormData(event.target);
+  const cart = events.lastPayload('cart/data');
   giftOptionsField.setAttribute('loading', '');
 
   try {
-    // This mutation also sets the gift receipt and printed card options for the order.
     const { errors } = await fetchGraphQl(
       `
-        mutation SET_GIFT_OPTIONS($cartId: String!, $giftMessage: GiftMessageInput!) {
+        mutation SET_GIFT_OPTIONS(
+          $cartId: String!
+          $giftMessage: GiftMessageInput!
+          $giftReceiptIncluded: Boolean!
+          $printedCardIncluded: Boolean!
+          $giftWrappingId: ID
+        ) {
           setGiftOptionsOnCart(
             input: {
               cart_id: $cartId
               gift_message: $giftMessage
-              gift_receipt_included: false
-              printed_card_included: false
+              gift_receipt_included: $giftReceiptIncluded
+              printed_card_included: $printedCardIncluded
+              gift_wrapping_id: $giftWrappingId
             }
           ) {
             cart {
@@ -188,6 +197,9 @@ giftOptionsField.submitGiftMessageHandler = async (event) => {
             to: formData.get('toName'),
             message: formData.get('giftMessage'),
           },
+          giftReceiptIncluded: cart.giftReceiptIncluded,
+          printedCardIncluded: cart.printedCardIncluded,
+          giftWrappingId: cart.cartGiftWrapping.find(({ selected }) => selected)?.uid,
         },
       },
     );
@@ -357,13 +369,13 @@ The `returns` field on `CustomerOrder` cannot be extended via fragments because 
 
 After extending a `GraphQL` fragment, the response includes the new fields, but they are not automatically displayed. Use model transformers in the drop-in initializer to map the new fields into the drop-in data model.
 
-To make `custom_attribute` available in the order drop-in's data model, add a model transformer in the initializer:
+To make `custom_attribute` available in the order drop-in's data model, add a model transformer in the initializer. The initializer calls `mountImmediately()` in two places, so add the `models` option to both calls:
 
 ```js title='scripts/initializers/order.js'
-import { initializers } from '@dropins/tools/initializer.js';
-import { initialize } from '@dropins/storefront-order';
-
 await initializers.mountImmediately(initialize, {
+  langDefinitions,
+  orderRef,
+  returnRef,
   models: {
     OrderDataModel: {
       transformer: (data) => ({
@@ -407,7 +419,7 @@ The following steps guide you through adding a third-party component to a drop-i
 <Task>
 ### Add your third-party API key
 
-Add your API key to your commerce configuration in your project's `config.json` file.
+Add your API key to your commerce configuration in your project's `config.json` file. Browsers can read this file, so use only a key that is safe to make public.
 
 ```json
 {
@@ -426,18 +438,21 @@ Add your API key to your commerce configuration in your project's `config.json` 
 <Task>
 ### Fetch the API key
 
-To fetch the API key, you need to import the `getConfigValue` function from the `configs.js` file. This function reads the API key from the config file and returns the value. You can then use this value to fetch data from the third-party service.
+To fetch the API key, import the `getConfigValue` function from `@dropins/tools`. This function reads the API key from the config file and returns the value. You can then use this value to fetch data from the third-party service.
 
-```js
-import { getConfigValue } from '../../scripts/configs.js';
+Add the import at the top of the product details block:
 
-export default async function decorate(block) {
-  // Fetch API key from the config file
-  const thirdPartyApiKey = await getConfigValue('third-party-api-key');
+```js title='blocks/product-details/product-details.js'
+import { getConfigValue } from '@dropins/tools/lib/aem/configs.js';
+```
 
-  // Fetch the component data
-  setRatingsJson(product, thirdPartyApiKey);
-}
+Then, in the `decorate()` function, add this code after the existing `block.replaceChildren(fragment)` line. The next step defines `setRatingsJson()`:
+
+```js title='blocks/product-details/product-details.js'
+const thirdPartyApiKey = getConfigValue('third-party-api-key');
+
+// product is already defined earlier in decorate().
+if (product) setRatingsJson(product, thirdPartyApiKey);
 ```
 
 </Task>
@@ -445,37 +460,26 @@ export default async function decorate(block) {
 <Task>
 ### Fetch the component data
 
-After the page loads, your third-party component likely needs to fetch some data. In our case, our ratings & reviews component needs to fetch data from its rating service to display the star-rating for the product. After your API key is fetched (`thirdPartyApiKey`), you can trigger a call to the service's endpoint and use the EventBus to emit an event when the data is received.
+After the page loads, your third-party component likely needs to fetch some data. In our case, our ratings & reviews component needs to fetch data from its rating service to display the star-rating for the product. After your API key is fetched (`thirdPartyApiKey`), you can trigger a call to the service's endpoint and use the event bus to emit an event when the data is received. Add this function outside `decorate()`. The block already imports `events`:
 
-```js
-import { events } from '@dropins/tools/event-bus.js';
+```js title='blocks/product-details/product-details.js'
+async function setRatingsJson(product, thirdPartyApiKey) {
+  let average = 0;
+  let total = 0;
 
-function setRatingsJson(product, thirdPartyApiKey) {
   try {
-    fetch(`https://api.rating.service.com/products/${thirdPartyApiKey}/${product.externalId}/bottomline`).then(e => e.ok ? e.json() : {}).then(body => {
-      const { average_score, total_reviews } = body?.response?.bottomline || {};
-      setHtmlProductJsonLd({
-        aggregateRating: {
-          '@type': 'AggregateRating',
-          ratingValue: average_score || 0,
-          reviewCount: total_reviews || 0,
-        }
-      });
+    // Replace this example URL with your rating service's endpoint.
+    const response = await fetch(`https://api.rating.service.com/products/${thirdPartyApiKey}/${product.externalId}/bottomline`);
+    if (!response.ok) throw new Error(`Status ${response.status}`);
 
-      events.emit('eds/pdp/ratings', {average: average_score, total: total_reviews});
-    });
-} catch (error) {
-    console.log(`Error fetching product ratings: ${error}`);
-    setHtmlProductJsonLd({
-      aggregateRating: {
-        '@type': 'AggregateRating',
-        ratingValue: 0,
-        reviewCount: 0,
-      }
-    });
-
-    events.emit('eds/pdp/ratings', {average: 0, total: 0});
+    const body = await response.json();
+    average = body?.response?.bottomline?.average_score ?? 0;
+    total = body?.response?.bottomline?.total_reviews ?? 0;
+  } catch (error) {
+    console.error('Could not fetch the product ratings.', error);
   }
+
+  events.emit('eds/pdp/ratings', { average, total });
 }
 ```
 
@@ -484,23 +488,19 @@ function setRatingsJson(product, thirdPartyApiKey) {
 <Task>
 ### Render the component
 
-To ensure the least amount of CLS, we'll make sure we don't render the component until after its data is returned. To do this, we need to add an event listener for the third-party component's event. This strategy, along with reserving a predefined space for the component, will minimize CLS. Here's an example implementation for our third-party ratings component:
+To ensure the least amount of CLS, we'll make sure we don't render the component until after its data is returned. To do this, we need to add an event listener for the third-party component's event. This strategy, along with reserving a predefined space for the component, will minimize CLS. Here's an example implementation for our third-party ratings component. Add it to `decorate()`, before the code that calls `setRatingsJson()`:
 
-```js
+```js title='blocks/product-details/product-details.js'
+const ratings = document.createElement('div');
+ratings.className = 'product-details__ratings';
+// Reserve space for the rating to avoid CLS.
+ratings.style.minHeight = '1.5em';
+
+// $header is already defined earlier in decorate().
+$header.after(ratings);
+
 events.on('eds/pdp/ratings', ({ average, total }) => {
-  // Title slot logic
-  const titleSlotElement = document.querySelector('.title-slot');
-
-  // Optionally reserve space for the star rating to avoid CLS
-  // e.g., setting a placeholder element or CSS min-height
-
-  // Render star rating
-  titleSlotElement.innerHTML = `
-    <div class="star-rating">
-      <span>Average Rating: ${average.toFixed(1)}</span>
-      <span>(${total} reviews)</span>
-    </div>
-  `;
+  ratings.textContent = `Average rating: ${average.toFixed(1)} (${total} reviews)`;
 });
 ```
 </Task>
