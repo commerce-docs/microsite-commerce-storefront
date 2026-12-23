@@ -150,11 +150,15 @@ You have two ways to get data, and each one also decides who shapes the raw Grap
 To find the function to call from `api.js`, check the drop-in's Functions reference page, such as [Product Discovery Functions](/dropins/product-discovery/functions/), after locating the drop-in in the [drop-in list](/dropins/all/introduction/#available-drop-ins):
 
 ```javascript
+// blocks/your-block/your-block.js
 import { search } from '@dropins/storefront-product-discovery/api.js';
+import '../../scripts/initializers/search.js';
 
-const { items } = await search({ phrase: 'hoodie', pageSize: 6 });
+const { items } = await search({ phrase: 'hoodie', pageSize: 6 }, { scope: 'your-block' });
 // items already have a predictable shape: price, images, and attributes normalized
 ```
+
+The `initializers/search.js` import gives the drop-in its GraphQL endpoint. Without it, `search()` fails with a `Missing "url"` error. The `scope` option keeps your search separate from the product list or search results on the same page.
 
 It's the same function the drop-in's own containers use, so you write and maintain no query:
 
@@ -329,6 +333,7 @@ To look up the exact products a shopper picked, call `search()` with a `sku` fil
 ```javascript
 // blocks/product-compare/product-compare.js
 import { search } from '@dropins/storefront-product-discovery/api.js';
+import '../../scripts/initializers/search.js';
 
 async function fetchProductsBySkus(skus, searchFilters = []) {
   const result = await search(
@@ -461,6 +466,10 @@ provider.render(SearchResults, {
 
 `labels`, `$productList`, and `getAddToCartButton` already exist in the storefront's `product-list-page` block. `labels` holds the placeholder text from `fetchPlaceholders()`, and `$productList` is the element that holds the search results.
 
+<Aside type="caution">
+Don't replace the block's existing `SearchResults` call with this shortened example. The existing call also sets the product links, product images, and wishlist button. Instead, define `getCompareButton` inside `decorate()`, after `labels`. Then add `actionsWrapper.appendChild(getCompareButton(ctx.product));` to the existing `ProductActions` slot, before `ctx.replaceWith(actionsWrapper)`.
+</Aside>
+
 The tray block listens for the same event:
 
 ```javascript
@@ -571,7 +580,8 @@ export default async function decorate(block) {
     : [];
 
   const skus = readSkusFromUrl(); // from the ?compare= parameter
-  const products = await fetchProductsBySkus(skus, searchFilters);
+  // search() fails when pageSize is 0, so skip it when no products are selected.
+  const products = skus.length ? await fetchProductsBySkus(skus, searchFilters) : [];
 
   if (!products.length) {
     block.textContent = 'No products to compare.';
