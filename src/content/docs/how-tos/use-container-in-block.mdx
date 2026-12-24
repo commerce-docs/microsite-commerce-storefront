@@ -1,0 +1,221 @@
+---
+slug: how-tos/use-container-in-block
+title: Use a drop-in container in a commerce block
+description: Learn how to use a drop-in container in your own commerce block, read author settings, and render a second container in a slot, with a cart order summary as the example.
+---
+
+import { Steps } from '@astrojs/starlight/components';
+import Aside from '@components/Aside.astro';
+import Link from '@components/Link.astro';
+import TableWrapper from '@components/TableWrapper.astro';
+import Tasks from '@components/Tasks.astro';
+import Task from '@components/Task.astro';
+
+A drop-in container is a ready-made piece of commerce UI, such as a cart list or an order summary. To use one in your own commerce block, import the drop-in's initializer, its render provider, and the container, then render the container into an element inside the block. This how-to builds a block that shows the shopper's order summary anywhere on the storefront.
+
+## What you'll edit or create
+
+- Create the block code in `blocks/commerce-cart-totals/commerce-cart-totals.js`
+- Create the block styles in `blocks/commerce-cart-totals/commerce-cart-totals.css`
+- Add the block to a page in your authoring environment
+
+## What you'll build
+
+By the end of this how-to, you'll have:
+
+- A `commerce-cart-totals` block that renders the Cart drop-in's `OrderSummary` container.
+- A **Checkout** button that opens your storefront's checkout page.
+- An author setting that shows or hides the shipping estimate form.
+
+The same pattern works for any drop-in container. Swap the initializer, the package name, and the container for the ones you need.
+
+## Prerequisites
+
+Before following these steps, you should understand:
+
+- [Create commerce blocks](/blocks/create-commerce-blocks/) — how Edge Delivery Services finds and loads a block
+- [Connect a drop-in](/dropins/all/quick-start/) — what initializers, containers, and render providers do
+- [OrderSummary container](/dropins/cart/containers/order-summary/) — the options and slots used in this example
+
+Your storefront already includes the Cart drop-in, so there is nothing to install.
+
+## Implementation steps
+
+<Tasks>
+<Task>
+### Create the block files
+
+Create a `blocks/commerce-cart-totals/` folder with a JavaScript file and a CSS file. The folder and both files must share the block's name, because Edge Delivery Services uses that name to find them.
+
+```text
+blocks/
+└── commerce-cart-totals/
+    ├── commerce-cart-totals.js
+    └── commerce-cart-totals.css
+```
+
+Add a width limit to the CSS file so the summary doesn't stretch across the page.
+
+```css title="blocks/commerce-cart-totals/commerce-cart-totals.css"
+.commerce-cart-totals {
+  max-width: 480px;
+}
+```
+</Task>
+
+<Task>
+### Import the initializer and containers
+
+Add these imports at the top of the JavaScript file, outside the `decorate()` function.
+
+```js title="blocks/commerce-cart-totals/commerce-cart-totals.js"
+// Importing the initializer runs it, which prepares the Cart drop-in for use
+import '../../scripts/initializers/cart.js';
+
+import { render as provider } from '@dropins/storefront-cart/render.js';
+import OrderSummary from '@dropins/storefront-cart/containers/OrderSummary.js';
+import EstimateShipping from '@dropins/storefront-cart/containers/EstimateShipping.js';
+
+import { readBlockConfig } from '../../scripts/aem.js';
+import { rootLink } from '../../scripts/commerce.js';
+```
+
+The initializer sets the drop-in's GraphQL endpoint, loads its labels, and mounts it. The import map in `head.html` resolves the `@dropins/` paths, so don't add a leading slash to them.
+</Task>
+
+<Task>
+### Read the author settings
+
+Read the block's settings, then clear the block. The settings arrive as nested `<div>` rows inside the block, so clearing the block first would erase them.
+
+```js title="blocks/commerce-cart-totals/commerce-cart-totals.js"
+export default async function decorate(block) {
+  const {
+    'enable-estimate-shipping': enableEstimateShipping = 'false',
+  } = readBlockConfig(block);
+
+  block.textContent = '';
+
+  const container = document.createElement('div');
+  block.appendChild(container);
+}
+```
+
+The `readBlockConfig()` function returns every value as text. Compare the setting with the string `'true'`, not the boolean `true`.
+</Task>
+
+<Task>
+### Render the container
+
+At the end of the `decorate()` function, call `provider.render()` with the container and its options. The call returns a function. Pass that function the element where the container should appear.
+
+```js title="blocks/commerce-cart-totals/commerce-cart-totals.js"
+await provider.render(OrderSummary, {
+  // rootLink() adds the store's root path, which multistore sites need
+  routeCheckout: () => rootLink('/checkout'),
+})(container);
+```
+</Task>
+
+<Task>
+### Render a second container in a slot
+
+A [slot](/dropins/all/slots/) is a named place inside a container where you can add your own content. Add the `EstimateShipping` slot to the options, and render the shipping estimate form into it when the author turns the setting on.
+
+```js title="blocks/commerce-cart-totals/commerce-cart-totals.js"
+await provider.render(OrderSummary, {
+  routeCheckout: () => rootLink('/checkout'),
+  slots: {
+    EstimateShipping: async (ctx) => {
+      if (enableEstimateShipping === 'true') {
+        const wrapper = document.createElement('div');
+        await provider.render(EstimateShipping, {})(wrapper);
+        ctx.replaceWith(wrapper);
+      }
+    },
+  },
+})(container);
+```
+</Task>
+
+<Task>
+### Add the block to a page
+
+In your authoring environment, add a block table with these rows to a page:
+
+<TableWrapper>
+
+| Row | Contents |
+|-----|----------|
+| 1 | `commerce-cart-totals`, in one merged cell |
+| 2 | `Enable Estimate Shipping` in the first column and `true` in the second |
+
+</TableWrapper>
+
+The `readBlockConfig()` function converts the setting name to `enable-estimate-shipping`, which is the key the code reads. Preview the page when the table is ready. For more information, see [Add a block to a page](/how-tos/add-block-to-page/).
+</Task>
+</Tasks>
+
+## Complete example
+
+```js title="blocks/commerce-cart-totals/commerce-cart-totals.js"
+// Importing the initializer runs it, which prepares the Cart drop-in for use
+import '../../scripts/initializers/cart.js';
+
+import { render as provider } from '@dropins/storefront-cart/render.js';
+import OrderSummary from '@dropins/storefront-cart/containers/OrderSummary.js';
+import EstimateShipping from '@dropins/storefront-cart/containers/EstimateShipping.js';
+
+import { readBlockConfig } from '../../scripts/aem.js';
+import { rootLink } from '../../scripts/commerce.js';
+
+export default async function decorate(block) {
+  // Read the author settings before clearing the block
+  const {
+    'enable-estimate-shipping': enableEstimateShipping = 'false',
+  } = readBlockConfig(block);
+
+  block.textContent = '';
+
+  const container = document.createElement('div');
+  block.appendChild(container);
+
+  await provider.render(OrderSummary, {
+    // rootLink() adds the store's root path, which multistore sites need
+    routeCheckout: () => rootLink('/checkout'),
+    slots: {
+      EstimateShipping: async (ctx) => {
+        if (enableEstimateShipping === 'true') {
+          const wrapper = document.createElement('div');
+          await provider.render(EstimateShipping, {})(wrapper);
+          ctx.replaceWith(wrapper);
+        }
+      },
+    },
+  })(container);
+}
+```
+
+## Verify the result
+
+<Steps>
+
+1. Add a product to the cart, then open the page with the block.
+1. Confirm that the order summary shows the cart's subtotal and a shipping estimate form.
+1. Click **Checkout** and confirm that the checkout page opens.
+1. Remove the `Enable Estimate Shipping` row, preview the page again, and confirm that the form no longer appears.
+
+</Steps>
+
+<Aside type="note" title="Seeing an empty block?">
+The `OrderSummary` container renders nothing when the cart is empty. Add a product to the cart before you test.
+</Aside>
+
+If the **Checkout** button is disabled, check the cart for out-of-stock items. The button is also disabled when you pass `errors: true` to the container, because that option tells the container that the cart has errors.
+
+## Related
+
+- [Cart containers](/dropins/cart/containers/) — the other cart UI you can render with this pattern.
+- [Customize blocks](/blocks/customize-blocks/) — how to change a block that ships with your storefront.
+- [Build custom features](/blocks/build-custom-features/) — what to do when no container fits the UI you need.
+- <Link href="https://github.com/hlxsites/aem-boilerplate-commerce/blob/main/blocks/commerce-cart/commerce-cart.js" text="commerce-cart.js" /> — the cart block that ships with your storefront and renders several containers together.
