@@ -20,7 +20,11 @@ Drop-in components are designed to be flexible and extensible. This guide provid
 
 ## Extend drop-ins with Commerce APIs
 
-The following steps describe how to add existing Commerce API services to a drop-in. For example, the Commerce API provides the necessary endpoints to fetch and update gift messages through GraphQL, but the checkout drop-in doesn't provide this feature out of the box. We will extend the checkout drop-in by adding a UI for gift messages, use the Commerce GraphQL API to update the message data on the cart, and extend the cart drop-in to include the message data when it fetches the cart.
+The following steps describe how to add existing Commerce API services to a drop-in, using a gift message form on the checkout page as the example. You add the form to the page, save the message to the cart with the Commerce GraphQL API, and extend the cart drop-in so its events include the message.
+
+<Aside type="note">
+The storefront already supports gift messages through the [`GiftOptions` container](/dropins/cart/containers/gift-options/). To offer gift messages in your store, use that container. Use this example to learn the pattern for data that the drop-ins don't provide.
+</Aside>
 
 ### Step-by-step
 
@@ -29,168 +33,117 @@ The following steps describe how to add existing Commerce API services to a drop
 <Task>
 ### Add your UI to the drop-in
 
-The first step is to create a UI for the feature and add it to the checkout drop-in. You can implement the UI however you want, as long as it can be added to the HTML DOM. For this example, we'll implement a web component (`GiftOptionsField`) that provides the form fields needed to enter a gift message. Here's an example implementation of the UI component:
+The first step is to create a UI for the feature and add it to the checkout page. You can implement the UI however you want, as long as it can be added to the HTML DOM. This example uses a web component (`GiftOptionsField`) that provides the form fields for a gift message. Create `gift-options-field.js` in the `blocks/commerce-checkout` folder:
 
-```js title='gift-options-field.js'
+```js title='blocks/commerce-checkout/gift-options-field.js'
 import { Button, Input, TextArea, provider as UI } from '@dropins/tools/components.js';
 
-const sdkStyle = document.querySelector('style[data-dropin="sdk"]');
-const checkoutStyle = document.querySelector('style[data-dropin="checkout"]');
+// Maps each attribute to the form field that displays it.
+const FIELDS = {
+  cartid: '[name="cartId"]',
+  fromname: '[name="fromName"]',
+  toname: '[name="toName"]',
+  giftmessage: '[name="giftMessage"]',
+};
 
 class GiftOptionsField extends HTMLElement {
-    static observedAttributes = ['cartid', 'giftmessage', 'fromname', 'toname', 'loading'];
+  static observedAttributes = [...Object.keys(FIELDS), 'loading'];
 
-    constructor() {
-        super();
-        this.attachShadow({ mode: 'open' });
+  constructor() {
+    super();
+    this.attachShadow({ mode: 'open' });
+    this.submitGiftMessageHandler = (event) => event.preventDefault();
+  }
 
-        this._submitGiftMessageHandler = (event) => {
-            event.preventDefault();
-        }
+  async connectedCallback() {
+    this.shadowRoot.innerHTML = `
+      <h2 class="checkout-payment-methods__title">Gift Message</h2>
+      <form id="gift-options-form" class="checkout-fields-form__form">
+        <div class="fromName-wrapper"></div>
+        <div class="toName-wrapper"></div>
+        <div class="giftMessage-wrapper dropin-field dropin-field--multiline"></div>
+        <input type="hidden" name="cartId" />
+        <div class="submit-wrapper"></div>
+      </form>
+    `;
+
+    // Page styles don't reach into a shadow root, so copy the drop-in styles.
+    document
+      .querySelectorAll('style[data-dropin="sdk"], style[data-dropin="checkout"]')
+      .forEach((style) => this.shadowRoot.appendChild(style.cloneNode(true)));
+
+    this.shadowRoot
+      .querySelector('#gift-options-form')
+      .addEventListener('submit', (event) => this.submitGiftMessageHandler(event));
+
+    const find = (selector) => this.shadowRoot.querySelector(selector);
+
+    await Promise.all([
+      UI.render(Input, {
+        type: 'text',
+        name: 'fromName',
+        placeholder: 'From name',
+        floatingLabel: 'From name',
+      })(find('.fromName-wrapper')),
+      UI.render(Input, {
+        type: 'text',
+        name: 'toName',
+        placeholder: 'To name',
+        floatingLabel: 'To name',
+      })(find('.toName-wrapper')),
+      UI.render(TextArea, {
+        name: 'giftMessage',
+        label: 'Message',
+      })(find('.giftMessage-wrapper')),
+      UI.render(Button, {
+        type: 'submit',
+        children: 'Add Message',
+      })(find('.submit-wrapper')),
+    ]);
+
+    // Apply attributes that were set before the fields existed.
+    this.ready = true;
+    GiftOptionsField.observedAttributes.forEach((name) => {
+      this.attributeChangedCallback(name, null, this.getAttribute(name));
+    });
+  }
+
+  attributeChangedCallback(name, oldValue, newValue) {
+    if (!this.ready) return;
+
+    if (name === 'loading') {
+      this.shadowRoot.querySelectorAll('input, textarea, button').forEach((field) => {
+        field.disabled = newValue !== null;
+      });
+    } else {
+      this.shadowRoot.querySelector(FIELDS[name]).value = newValue ?? '';
     }
-
-    set submitGiftMessageHandler(callback) {
-        this._submitGiftMessageHandler = callback;
-    }
-
-    connectedCallback() {
-        this._formTemplate = document.createElement('template');
-
-        this._formTemplate.innerHTML = `
-            <h2 class="checkout-payment-methods__title">Gift Message</h2>
-            <form id="gift-options-form" class="checkout-fields-form__form">
-                <div class="fromName-wrapper"></div>
-                <div class="toName-wrapper"></div>
-                <div class="giftMessage-wrapper dropin-field dropin-field--multiline"></div>
-                <input type="hidden" name="cartId" />
-                <div class="submit-wrapper"></div>
-            </form>
-        `;
-
-        this.render();
-    }
-
-    attributeChangedCallback(name, oldValue, newValue) {
-        const toName = this.shadowRoot.querySelector('input[name="toName"]');
-        const fromName = this.shadowRoot.querySelector('input[name="fromName"]');
-        const giftMessage = this.shadowRoot.querySelector('textarea[name="giftMessage"]');
-        const cartId = this.shadowRoot.querySelector('input[name="cartId"]');
-
-        switch (name) {
-            case 'cartid':
-                cartId.value = newValue;
-                break;
-            case 'giftmessage':
-                giftMessage.value = newValue;
-                break;
-            case 'fromname':
-                fromName.value = newValue;
-                break;
-            case 'toname':
-                toName.value = newValue;
-                break;
-            case 'loading':
-                if (newValue) {
-                    toName?.setAttribute('disabled', '');
-                    fromName?.setAttribute('disabled', '');
-                    giftMessage?.setAttribute('disabled', '');
-                } else {
-                    toName?.removeAttribute('disabled');
-                    fromName?.removeAttribute('disabled');
-                    giftMessage?.removeAttribute('disabled');
-                }
-                break;
-        }
-    }
-
-    render() {
-        this.shadowRoot.innerHTML = '';
-
-        this.shadowRoot.appendChild(this._formTemplate.content.cloneNode(true));
-        this.shadowRoot.querySelector('input[name="cartId"]').value = this.getAttribute('cartId');
-        this.shadowRoot.querySelector('#gift-options-form').addEventListener('submit', this._submitGiftMessageHandler?.bind(this));
-
-        const submitWrapper = this.shadowRoot.querySelector('.submit-wrapper');
-        const fromNameWrapper = this.shadowRoot.querySelector('.fromName-wrapper');
-        const toNameWrapper = this.shadowRoot.querySelector('.toName-wrapper');
-        const giftMessageWrapper = this.shadowRoot.querySelector('.giftMessage-wrapper');
-
-        UI.render(Input,
-            {
-                type: "text",
-                name: "toName",
-                placeholder: "To name",
-                floatingLabel: "To name",
-                value: this.getAttribute('toName'),
-                disabled: !!this.hasAttribute('loading')
-            })(toNameWrapper);
-        UI.render(Input,
-            {
-                type: "text",
-                name: "fromName",
-                placeholder: "From name",
-                floatingLabel: "From name",
-                value: this.getAttribute('fromName'),
-                disabled: !!this.hasAttribute('loading')
-            })(fromNameWrapper);
-        UI.render(TextArea,
-            {
-                name: "giftMessage",
-                placeholder: "Message",
-                value: this.getAttribute('giftMessage'),
-                disabled: !!this.hasAttribute('loading')
-            })(giftMessageWrapper);
-        UI.render(Button,
-            {
-                variant: "primary",
-                children: "Add Message",
-                type: "submit",
-                enabled: true,
-                size: "medium",
-                disabled: !!this.hasAttribute('loading')
-            })(submitWrapper);
-
-        this.shadowRoot.appendChild(sdkStyle.cloneNode(true));
-        this.shadowRoot.appendChild(checkoutStyle.cloneNode(true));
-    }
+  }
 }
 
 customElements.define('gift-options-field', GiftOptionsField);
 ```
+
 </Task>
 
 <Task>
-### Render the UI into the checkout drop-in
+### Render the UI on the checkout page
 
-Next, we need to render the `GiftOptionsField` component into the checkout page by creating the `gift-options-field` <Link href={"https://developer.mozilla.org/en-US/docs/Web/API/Web_components/Using_custom_elements"} text={"custom element"} />.
+Next, add the component to the checkout page. In `blocks/commerce-checkout/commerce-checkout.js`, import the new file and the cart functions that the next step uses:
 
-```js
-const GiftOptionsField = document.createElement('gift-options-field');
-GiftOptionsField.setAttribute('loading', 'true');
+```js title='blocks/commerce-checkout/commerce-checkout.js'
+import { fetchGraphQl, refreshCart } from '@dropins/storefront-cart/api.js';
+import './gift-options-field.js';
 ```
 
-Then, insert the custom element into the layouts defined on the checkout page. The following example updates the render function for mobile and desktop to insert the `giftOptionsField` element into the layouts.
+Then, in the `decorate()` function, create the `gift-options-field` <Link href={"https://developer.mozilla.org/en-US/docs/Web/API/Web_components/Using_custom_elements"} text={"custom element"} /> and insert it into the layout. Add this code after the existing `block.appendChild(checkoutFragment)` line. This example places the form above the **Place Order** button:
 
-```js title='commerce-checkout.js'
-function renderMobileLayout(block) {
-  root.replaceChildren(
-    heading,
-    giftOptionsField,
-    ...
-  );
+```js title='blocks/commerce-checkout/commerce-checkout.js'
+const giftOptionsField = document.createElement('gift-options-field');
+giftOptionsField.setAttribute('loading', '');
 
-  block.replaceChildren(root);
-}
-
-function renderDesktopLayout(block) {
-  main.replaceChildren(
-    heading,
-    giftOptionsField,
-    ...
-  );
-
-  block.replaceChildren(block);
-}
+// $placeOrder is already defined earlier in decorate().
+$placeOrder.before(giftOptionsField);
 ```
 
 </Task>
@@ -198,74 +151,85 @@ function renderDesktopLayout(block) {
 <Task>
 ### Add handler for gift message submission
 
-Now that we have the UI in place, we need to add a handler to save the gift message data. We'll use the `fetchGraphl()` function from the API to send a GraphQL mutation to set the gift message on the cart.
+Now that the UI is in place, add a handler that saves the gift message. The handler uses the `fetchGraphQl()` function from the cart drop-in to send a GraphQL mutation, then refreshes the cart.
 
-```js title='commerce-checkout.js'
+The mutation replaces all the gift options on the cart, not only the message. To keep the shopper's gift receipt, printed card, and gift wrapping choices, the handler reads them from the latest `cart/data` event and sends them again. Add the handler after the code from the previous step:
+
+```js title='blocks/commerce-checkout/commerce-checkout.js'
 giftOptionsField.submitGiftMessageHandler = async (event) => {
   event.preventDefault();
 
-  const form = event.target;
-  const formData = new FormData(form);
-  const cartId = formData.get('cartId');
-  const fromName = formData.get('fromName');
-  const toName = formData.get('toName');
-  const giftMessage = formData.get('giftMessage');
+  // Read the form before the loading state disables its fields.
+  const formData = new FormData(event.target);
+  const cart = events.lastPayload('cart/data');
+  giftOptionsField.setAttribute('loading', '');
 
-  giftOptionsField.setAttribute('loading', 'true');
-  console.log('form data', cartId, fromName, toName, giftMessage);
-
-  const giftMessageInput = {
-    from: fromName,
-    to: toName,
-    message: giftMessage,
-  }
-
-  fetchGraphQl(`
-    mutation SET_GIFT_OPTIONS($cartId: String!, $giftMessage: GiftMessageInput!) {
-        setGiftOptionsOnCart(input: {
-          cart_id: $cartId,
-          gift_message: $giftMessage
-          printed_card_included: false
-        }) {
-					cart {
-						id
-						gift_message {
-							from
-							to
-							message
-						}
-					}
+  try {
+    const { errors } = await fetchGraphQl(
+      `
+        mutation SET_GIFT_OPTIONS(
+          $cartId: String!
+          $giftMessage: GiftMessageInput!
+          $giftReceiptIncluded: Boolean!
+          $printedCardIncluded: Boolean!
+          $giftWrappingId: ID
+        ) {
+          setGiftOptionsOnCart(
+            input: {
+              cart_id: $cartId
+              gift_message: $giftMessage
+              gift_receipt_included: $giftReceiptIncluded
+              printed_card_included: $printedCardIncluded
+              gift_wrapping_id: $giftWrappingId
+            }
+          ) {
+            cart {
+              id
+            }
+          }
         }
-      }
-    `,
-    {
-    variables: {
-      cartId,
-      giftMessage: giftMessageInput,
-    },
-  }).then(() => {
-    refreshCart();
+      `,
+      {
+        variables: {
+          cartId: formData.get('cartId'),
+          giftMessage: {
+            from: formData.get('fromName'),
+            to: formData.get('toName'),
+            message: formData.get('giftMessage'),
+          },
+          giftReceiptIncluded: cart.giftReceiptIncluded,
+          printedCardIncluded: cart.printedCardIncluded,
+          giftWrappingId: cart.cartGiftWrapping.find(({ selected }) => selected)?.uid,
+        },
+      },
+    );
+    if (errors?.length) throw new Error(errors[0].message);
+
+    await refreshCart();
+  } catch (error) {
+    console.error('Could not save the gift message.', error);
+  } finally {
     giftOptionsField.removeAttribute('loading');
-  });
+  }
 };
 ```
+
 </Task>
 
 <Task>
 ### Extend the data payload for the drop-in
 
-To extend the data payload of a drop-in, first you need to update the GraphQL fragment used by the cart drop-in to request the additional field. This is done by modifying the `build.mjs` script at the root of your storefront project. In the following example, the `CART_FRAGMENT` fragment is extended to include the gift message data whenever the cart drop-in requests the cart data from GraphQL:
+To extend the data payload of a drop-in, first update the GraphQL fragment that the drop-in uses to request the additional field. You do this in the `build.mjs` script at the root of your storefront project. The script already has an entry for the cart drop-in, so add the fragment to that entry's `operations` array:
 
 ```js title='build.mjs'
-/* eslint-disable import/no-extraneous-dependencies */
 import { overrideGQLOperations } from '@dropins/build-tools/gql-extend.js';
 
-// Extend the cart fragment to include the gift message
 overrideGQLOperations([
   {
-    // The name of the drop-in to extend
+    // The drop-in to extend
     npm: '@dropins/storefront-cart',
-    // Additional fields to include in the cart results (gift_message)
+    skipFragments: ['DOWNLOADABLE_CART_ITEMS_FRAGMENT'],
+    // Additional fields to include in the cart results
     operations: [
       `fragment CART_FRAGMENT on Cart {
         gift_message {
@@ -273,13 +237,14 @@ overrideGQLOperations([
           to
           message
         }
-      }`
+      }`,
     ],
   },
+  // Keep the entries for the other drop-ins.
 ]);
 ```
 
-When you run the install command, the `build.mjs` script generates a new GraphQL query for the cart drop-in that includes the `gift_message` data.
+Run `npm run install:dropins` to apply the change. This command runs `build.mjs`, which updates the cart drop-in's queries to include the fields. Then it copies the updated drop-in into `scripts/__dropins__`, where your storefront loads it. Running `npm install` alone doesn't apply the change, because the storefront turns off npm install scripts for security.
 
 </Task>
 
@@ -287,33 +252,26 @@ When you run the install command, the `build.mjs` script generates a new GraphQL
 
 ### Add new data to the payload
 
-Map the new GraphQL data to the payload data that the cart events provide to listeners so they can access the gift message values.
+Map the new GraphQL data to the cart event payload so that listeners can use it. In the cart drop-in's initializer, define a `transformer` function for the `CartModel`. The function receives the GraphQL data and returns an object that is merged with the cart payload.
 
-Configure the cart drop-in's initializer to add the new cart data to the existing cart payload. This is done by defining a transformer function on the CartModel. This function receives the GraphQL data and returns an object that gets merged with the rest of the cart payload. As an example, here is how it might be configured:
+Add the `models` option to the existing `mountImmediately()` call:
 
-```js title='cart.js'
-/* eslint-disable import/no-cycle */
-import { initializers } from '@dropins/tools/initializer.js';
-import { initialize } from '@dropins/storefront-cart/api.js';
-import { initializeDropin } from './index.js';
-
-initializeDropin(async () => {
-  await initializers.mountImmediately(initialize, {
-    models: {
-      CartModel: {
-        transformer: (data) => {
-          const { gift_message: giftMessage } = data;
-          return {
-            giftMessage,
-          }
-        }
-      }
-    }
-  });
-})();
+```js title='scripts/initializers/cart.js'
+return initializers.mountImmediately(initialize, {
+  langDefinitions,
+  features: {
+    isFreeGiftsCartPriceRulesEnabled: isFreeGiftsEnabled(),
+  },
+  models: {
+    CartModel: {
+      // Use a name that the cart payload doesn't already use.
+      transformer: (data) => ({ customGiftMessage: data?.gift_message }),
+    },
+  },
+});
 ```
 
-Now when the cart emits an event with cart data, the `giftMessage` data is included.
+Now when the cart emits an event with cart data, the payload includes `customGiftMessage`.
 
 </Task>
 
@@ -321,21 +279,19 @@ Now when the cart emits an event with cart data, the `giftMessage` data is inclu
 
 ### Retrieve the data and render it
 
-Get the data from the cart event and use it to populate the gift message fields on the checkout page. See [How drop-ins coordinate](/get-started/architecture/drop-ins-on-a-page/) if you're not yet familiar with how the event bus works. Here's an example of how you might do this:
+Get the data from the cart event and use it to fill in the gift message fields on the checkout page. See [How drop-ins coordinate](/get-started/architecture/drop-ins-on-a-page/) if you're not yet familiar with how the event bus works. Add this listener after the submit handler:
 
-```js title='commerce-checkout.js'
-// Event listener to hydrate the new fields with the cart data
-events.on('cart/data', data => {
+```js title='blocks/commerce-checkout/commerce-checkout.js'
+events.on('cart/data', (data) => {
   if (!data) return;
 
-  const { id, orderAttributes, giftMessage } = data;
+  const { id, customGiftMessage } = data;
 
-  // Update gift options fields
-  giftOptionsField.setAttribute('cartId', id);
-  if(giftMessage) {
-    giftOptionsField.setAttribute('giftmessage', giftMessage.message);
-    giftOptionsField.setAttribute('fromname', giftMessage.from);
-    giftOptionsField.setAttribute('toname', giftMessage.to);
+  giftOptionsField.setAttribute('cartid', id);
+  if (customGiftMessage) {
+    giftOptionsField.setAttribute('fromname', customGiftMessage.from);
+    giftOptionsField.setAttribute('toname', customGiftMessage.to);
+    giftOptionsField.setAttribute('giftmessage', customGiftMessage.message);
   }
   giftOptionsField.removeAttribute('loading');
 }, { eager: true });
@@ -347,7 +303,7 @@ events.on('cart/data', data => {
 
 ### Summary
 
-After just a few changes, we were able to add a new feature to the checkout drop-in that allows users to add a gift message to their order. We added a new UI component, integrated the Commerce API to fetch and update gift messages, and extended the data payload for the drop-in to include the gift message data. You can apply these same concepts to any drop-in.
+The checkout page now has a form that saves a gift message to the cart and shows the saved message when the page loads. The example adds a UI component, sends a Commerce GraphQL mutation, and extends the cart payload. You can apply these same concepts to any drop-in.
 
 </Task>
 
@@ -399,7 +355,7 @@ overrideGQLOperations([
 ]);
 ```
 
-After updating `build.mjs`, run `npm install` to apply the fragment extensions. This needs to be re-run whenever you install new packages since it patches files inside `node_modules`.
+After updating `build.mjs`, run `npm run install:dropins` to apply the fragment extensions. Run it again after every `npm install`, because installing packages can replace the updated files.
 
 <Aside type="tip">
 You can extend multiple drop-ins in a single `overrideGQLOperations` call. Each entry in the array targets a different drop-in package.
@@ -413,13 +369,13 @@ The `returns` field on `CustomerOrder` cannot be extended via fragments because 
 
 After extending a `GraphQL` fragment, the response includes the new fields, but they are not automatically displayed. Use model transformers in the drop-in initializer to map the new fields into the drop-in data model.
 
-To make `custom_attribute` available in the order drop-in's data model, add a model transformer in the initializer:
+To make `custom_attribute` available in the order drop-in's data model, add a model transformer in the initializer. The initializer calls `mountImmediately()` in two places, so add the `models` option to both calls:
 
 ```js title='scripts/initializers/order.js'
-import { initializers } from '@dropins/tools/initializer.js';
-import { initialize } from '@dropins/storefront-order';
-
 await initializers.mountImmediately(initialize, {
+  langDefinitions,
+  orderRef,
+  returnRef,
   models: {
     OrderDataModel: {
       transformer: (data) => ({
@@ -463,7 +419,7 @@ The following steps guide you through adding a third-party component to a drop-i
 <Task>
 ### Add your third-party API key
 
-Add your API key to your commerce configuration in your project's `config.json` file.
+Add your API key to your commerce configuration in your project's `config.json` file. Browsers can read this file, so use only a key that is safe to make public.
 
 ```json
 {
@@ -482,18 +438,21 @@ Add your API key to your commerce configuration in your project's `config.json` 
 <Task>
 ### Fetch the API key
 
-To fetch the API key, you need to import the `getConfigValue` function from the `configs.js` file. This function reads the API key from the config file and returns the value. You can then use this value to fetch data from the third-party service.
+To fetch the API key, import the `getConfigValue` function from `@dropins/tools`. This function reads the API key from the config file and returns the value. You can then use this value to fetch data from the third-party service.
 
-```js
-import { getConfigValue } from '../../scripts/configs.js';
+Add the import at the top of the product details block:
 
-export default async function decorate(block) {
-  // Fetch API key from the config file
-  const thirdPartyApiKey = await getConfigValue('third-party-api-key');
+```js title='blocks/product-details/product-details.js'
+import { getConfigValue } from '@dropins/tools/lib/aem/configs.js';
+```
 
-  // Fetch the component data
-  setRatingsJson(product, thirdPartyApiKey);
-}
+Then, in the `decorate()` function, add this code after the existing `block.replaceChildren(fragment)` line. The next step defines `setRatingsJson()`:
+
+```js title='blocks/product-details/product-details.js'
+const thirdPartyApiKey = getConfigValue('third-party-api-key');
+
+// product is already defined earlier in decorate().
+if (product) setRatingsJson(product, thirdPartyApiKey);
 ```
 
 </Task>
@@ -501,37 +460,26 @@ export default async function decorate(block) {
 <Task>
 ### Fetch the component data
 
-After the page loads, your third-party component likely needs to fetch some data. In our case, our ratings & reviews component needs to fetch data from its rating service to display the star-rating for the product. After your API key is fetched (`thirdPartyApiKey`), you can trigger a call to the service's endpoint and use the EventBus to emit an event when the data is received.
+After the page loads, your third-party component likely needs to fetch some data. In our case, our ratings & reviews component needs to fetch data from its rating service to display the star-rating for the product. After your API key is fetched (`thirdPartyApiKey`), you can trigger a call to the service's endpoint and use the event bus to emit an event when the data is received. Add this function outside `decorate()`. The block already imports `events`:
 
-```js
-import { events } from '@dropins/tools/event-bus.js';
+```js title='blocks/product-details/product-details.js'
+async function setRatingsJson(product, thirdPartyApiKey) {
+  let average = 0;
+  let total = 0;
 
-function setRatingsJson(product, thirdPartyApiKey) {
   try {
-    fetch(`https://api.rating.service.com/products/${thirdPartyApiKey}/${product.externalId}/bottomline`).then(e => e.ok ? e.json() : {}).then(body => {
-      const { average_score, total_reviews } = body?.response?.bottomline || {};
-      setHtmlProductJsonLd({
-        aggregateRating: {
-          '@type': 'AggregateRating',
-          ratingValue: average_score || 0,
-          reviewCount: total_reviews || 0,
-        }
-      });
+    // Replace this example URL with your rating service's endpoint.
+    const response = await fetch(`https://api.rating.service.com/products/${thirdPartyApiKey}/${product.externalId}/bottomline`);
+    if (!response.ok) throw new Error(`Status ${response.status}`);
 
-      events.emit('eds/pdp/ratings', {average: average_score, total: total_reviews});
-    });
-} catch (error) {
-    console.log(`Error fetching product ratings: ${error}`);
-    setHtmlProductJsonLd({
-      aggregateRating: {
-        '@type': 'AggregateRating',
-        ratingValue: 0,
-        reviewCount: 0,
-      }
-    });
-
-    events.emit('eds/pdp/ratings', {average: 0, total: 0});
+    const body = await response.json();
+    average = body?.response?.bottomline?.average_score ?? 0;
+    total = body?.response?.bottomline?.total_reviews ?? 0;
+  } catch (error) {
+    console.error('Could not fetch the product ratings.', error);
   }
+
+  events.emit('eds/pdp/ratings', { average, total });
 }
 ```
 
@@ -540,23 +488,19 @@ function setRatingsJson(product, thirdPartyApiKey) {
 <Task>
 ### Render the component
 
-To ensure the least amount of CLS, we'll make sure we don't render the component until after its data is returned. To do this, we need to add an event listener for the third-party component's event. This strategy, along with reserving a predefined space for the component, will minimize CLS. Here's an example implementation for our third-party ratings component:
+To ensure the least amount of CLS, we'll make sure we don't render the component until after its data is returned. To do this, we need to add an event listener for the third-party component's event. This strategy, along with reserving a predefined space for the component, will minimize CLS. Here's an example implementation for our third-party ratings component. Add it to `decorate()`, before the code that calls `setRatingsJson()`:
 
-```js
+```js title='blocks/product-details/product-details.js'
+const ratings = document.createElement('div');
+ratings.className = 'product-details__ratings';
+// Reserve space for the rating to avoid CLS.
+ratings.style.minHeight = '1.5em';
+
+// $header is already defined earlier in decorate().
+$header.after(ratings);
+
 events.on('eds/pdp/ratings', ({ average, total }) => {
-  // Title slot logic
-  const titleSlotElement = document.querySelector('.title-slot');
-
-  // Optionally reserve space for the star rating to avoid CLS
-  // e.g., setting a placeholder element or CSS min-height
-
-  // Render star rating
-  titleSlotElement.innerHTML = `
-    <div class="star-rating">
-      <span>Average Rating: ${average.toFixed(1)}</span>
-      <span>(${total} reviews)</span>
-    </div>
-  `;
+  ratings.textContent = `Average rating: ${average.toFixed(1)} (${total} reviews)`;
 });
 ```
 </Task>
