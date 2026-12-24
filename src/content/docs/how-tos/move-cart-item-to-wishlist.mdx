@@ -1,0 +1,224 @@
+---
+slug: how-tos/move-cart-item-to-wishlist
+title: Move a cart item to the wishlist
+description: Learn how to call Cart and Wishlist API functions from an event listener by building a Save for later button that moves an item from the cart to the wishlist.
+---
+
+import { Steps } from '@astrojs/starlight/components';
+import Aside from '@components/Aside.astro';
+import Link from '@components/Link.astro';
+import Tasks from '@components/Tasks.astro';
+import Task from '@components/Task.astro';
+
+Shoppers often want to keep an item without buying it today. This how-to adds a **Save for later** button to each cart item. The button emits a custom event, and an event listener responds by calling the Wishlist and Cart API functions to move the item.
+
+The same pattern works whenever one shopper action needs to call functions from more than one drop-in.
+
+## What you'll edit or create
+
+- Create the block code in `blocks/commerce-save-for-later/commerce-save-for-later.js`
+- Create the block styles in `blocks/commerce-save-for-later/commerce-save-for-later.css`
+- Create the `custom/save-for-later` event
+
+## What you'll build
+
+By the end of this how-to, you'll have:
+
+- A cart list with a **Save for later** button under each item's total.
+- An event listener that adds the item to the shopper's wishlist, then removes it from the cart.
+- A button that becomes available again if the move fails, so the shopper can retry.
+
+<Aside type="tip" title="Do you need custom code?">
+The cart block that ships with your storefront already includes a wishlist button. It uses the [WishlistToggle container](/dropins/wishlist/containers/wishlist-toggle/), which saves a quantity of one and shows a confirmation message. Build your own button when you need to keep the item's quantity or run other code during the move.
+</Aside>
+
+## Prerequisites
+
+Before following these steps, you should understand:
+
+- [Create commerce blocks](/blocks/create-commerce-blocks/) — how Edge Delivery Services finds and loads a block
+- [Cart slots](/dropins/cart/slots/#rowtotalfooter-slot) — the `RowTotalFooter` slot, which adds content under an item's total
+- [Cart functions](/dropins/cart/functions/#updateproductsfromcart) — `updateProductsFromCart`
+- [Wishlist functions](/dropins/wishlist/functions/#addproductstowishlist) — `addProductsToWishlist`
+- [Event bus](/dropins/all/events/) — how to emit and listen for events
+
+## Implementation steps
+
+<Tasks>
+<Task>
+### Import the initializers and API functions
+
+Create a `blocks/commerce-save-for-later/` folder with a JavaScript file and a CSS file. The CSS file can stay empty until you style the block. Add these imports at the top of the JavaScript file.
+
+```js title="blocks/commerce-save-for-later/commerce-save-for-later.js"
+// Importing an initializer runs it, which prepares that drop-in for use
+import '../../scripts/initializers/cart.js';
+import '../../scripts/initializers/wishlist.js';
+
+import * as Cart from '@dropins/storefront-cart/api.js';
+import * as Wishlist from '@dropins/storefront-wishlist/api.js';
+import { render as provider } from '@dropins/storefront-cart/render.js';
+import CartSummaryList from '@dropins/storefront-cart/containers/CartSummaryList.js';
+import { events } from '@dropins/tools/event-bus.js';
+```
+
+Import both initializers, because the block calls functions from both drop-ins. The import map in `head.html` resolves the `@dropins/` paths, so don't add a leading slash to them.
+</Task>
+
+<Task>
+### Listen for the event and move the item
+
+Inside the `decorate()` function, listen for the `custom/save-for-later` event. Add the item to the wishlist first, so that a failed request never removes an item that wasn't saved.
+
+```js title="blocks/commerce-save-for-later/commerce-save-for-later.js"
+export default async function decorate(block) {
+  block.textContent = '';
+
+  events.on('custom/save-for-later', async ({
+    uid, sku, quantity, optionsUIDs,
+  }) => {
+    try {
+      await Wishlist.addProductsToWishlist([{ sku, quantity, optionsUIDs }]);
+      // A quantity of 0 removes the item from the cart
+      await Cart.updateProductsFromCart([{ uid, quantity: 0 }]);
+    } catch (error) {
+      console.error('Failed to move item to wishlist:', error);
+      const button = block.querySelector(`[data-save-for-later="${uid}"]`);
+      if (button) button.disabled = false;
+    }
+  });
+}
+```
+
+Both functions publish their updated data on the event bus, so cart and wishlist containers on the page refresh without extra code.
+</Task>
+
+<Task>
+### Add the button to each cart item
+
+At the end of the `decorate()` function, render the cart list. Use the `RowTotalFooter` slot to add the button under each item's total.
+
+```js title="blocks/commerce-save-for-later/commerce-save-for-later.js"
+await provider.render(CartSummaryList, {
+  slots: {
+    RowTotalFooter: (ctx) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = 'Save for later';
+      button.dataset.saveForLater = ctx.item.uid;
+
+      button.addEventListener('click', () => {
+        // ctx.item keeps the quantity from the first render, so read the current item
+        const item = Cart.getCartDataFromCache()?.items
+          .find(({ uid }) => uid === ctx.item.uid);
+        if (!item) return;
+
+        button.disabled = true;
+        events.emit('custom/save-for-later', {
+          uid: item.uid,
+          // For a configurable product, the wishlist needs the parent SKU
+          sku: item.topLevelSku ?? item.sku,
+          quantity: item.quantity,
+          // Selected options, such as size and color
+          optionsUIDs: item.selectedOptionsUIDs
+            ? Object.values(item.selectedOptionsUIDs)
+            : undefined,
+        });
+      });
+
+      ctx.appendChild(button);
+    },
+  },
+})(block);
+```
+
+The event payload carries what each function needs. The cart uses the item's `uid`, and the wishlist uses the SKU, quantity, and selected options.
+</Task>
+</Tasks>
+
+## Complete example
+
+```js title="blocks/commerce-save-for-later/commerce-save-for-later.js"
+// Importing an initializer runs it, which prepares that drop-in for use
+import '../../scripts/initializers/cart.js';
+import '../../scripts/initializers/wishlist.js';
+
+import * as Cart from '@dropins/storefront-cart/api.js';
+import * as Wishlist from '@dropins/storefront-wishlist/api.js';
+import { render as provider } from '@dropins/storefront-cart/render.js';
+import CartSummaryList from '@dropins/storefront-cart/containers/CartSummaryList.js';
+import { events } from '@dropins/tools/event-bus.js';
+
+export default async function decorate(block) {
+  block.textContent = '';
+
+  events.on('custom/save-for-later', async ({
+    uid, sku, quantity, optionsUIDs,
+  }) => {
+    try {
+      await Wishlist.addProductsToWishlist([{ sku, quantity, optionsUIDs }]);
+      // A quantity of 0 removes the item from the cart
+      await Cart.updateProductsFromCart([{ uid, quantity: 0 }]);
+    } catch (error) {
+      console.error('Failed to move item to wishlist:', error);
+      const button = block.querySelector(`[data-save-for-later="${uid}"]`);
+      if (button) button.disabled = false;
+    }
+  });
+
+  await provider.render(CartSummaryList, {
+    slots: {
+      RowTotalFooter: (ctx) => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.textContent = 'Save for later';
+        button.dataset.saveForLater = ctx.item.uid;
+
+        button.addEventListener('click', () => {
+          // ctx.item keeps the quantity from the first render, so read the current item
+          const item = Cart.getCartDataFromCache()?.items
+            .find(({ uid }) => uid === ctx.item.uid);
+          if (!item) return;
+
+          button.disabled = true;
+          events.emit('custom/save-for-later', {
+            uid: item.uid,
+            // For a configurable product, the wishlist needs the parent SKU
+            sku: item.topLevelSku ?? item.sku,
+            quantity: item.quantity,
+            // Selected options, such as size and color
+            optionsUIDs: item.selectedOptionsUIDs
+              ? Object.values(item.selectedOptionsUIDs)
+              : undefined,
+          });
+        });
+
+        ctx.appendChild(button);
+      },
+    },
+  })(block);
+}
+```
+
+## Verify the result
+
+<Steps>
+
+1. Add the `commerce-save-for-later` block to a page. For more information, see [Add a block to a page](/how-tos/add-block-to-page/).
+1. Add a simple product and a product with options, such as a size or color, to the cart.
+1. Open the page and click **Save for later** on each item. Each item disappears from the cart list.
+1. Open the wishlist page and confirm that both items are listed with their selected options.
+
+</Steps>
+
+## Limitations
+
+- If the cart request fails after the wishlist request succeeds, the item stays in both places until the shopper clicks **Save for later** again.
+- This example passes selected options only. Bundle products and products with customizable options, such as engraved text, need additional handling.
+- The custom button doesn't show a confirmation message. To add one, see the [WishlistAlert container](/dropins/wishlist/containers/wishlist-alert/).
+
+## Related
+
+- [Display an additional wishlist](/how-tos/render-additional-wishlist/) — keep saved items in their own list, separate from the main wishlist.
+- [Connect a drop-in](/dropins/all/quick-start/#combining-multiple-drop-ins) — other ways to combine drop-ins in one block.
+- <Link href="https://github.com/hlxsites/aem-boilerplate-commerce/blob/main/blocks/commerce-cart/commerce-cart.js" text="commerce-cart.js" /> — the shipped cart block, which uses `WishlistToggle`.
