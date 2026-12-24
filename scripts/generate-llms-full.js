@@ -378,11 +378,56 @@ function extractIframeSrc(content) {
   return null;
 }
 
-function removeImports(content) {
-  let result = content.replace(/^import\s+.*?from\s+['"].*?['"];?\r?\n/gm, '');
-  result = result.replace(/^import\s+\{[^}]*\}\s+from\s+['"].*?['"];?\r?\n/gm, '');
-  result = result.replace(/^import\s+.*?;?\r?\n/gm, '');
+// --- Code protection ---
+
+// Private-use character that never appears in the docs, so cleanup steps leave placeholders alone.
+const HOLD = '\uE000';
+
+function hold(code, held) {
+  held.push(code);
+  return `${HOLD}${held.length - 1}${HOLD}`;
+}
+
+/** Replaces fenced code with placeholders so MDX cleanup can't change it. */
+function holdFences(content, held) {
+  const output = [];
+  let fence = null;
+  for (const line of content.split(/\r?\n/)) {
+    const [, marker, info] = line.match(/^[ \t]*(`{3,}|~{3,})([^`]*)$/) ?? [];
+    if (fence) {
+      fence.lines.push(line);
+      if (marker?.startsWith(fence.marker) && !info.trim()) {
+        output.push(hold(fence.lines.join('\n'), held));
+        fence = null;
+      }
+    } else if (marker) {
+      fence = { marker, lines: [line] };
+    } else {
+      output.push(line);
+    }
+  }
+  // Markdown ends an unclosed fence with the page; without a closing line, it would swallow the next page in the bundle.
+  if (fence) output.push(hold([...fence.lines, fence.marker].join('\n'), held));
+  return output.join('\n');
+}
+
+function holdInlineCode(content, held) {
+  return content.replace(/`[^`\n]+`/g, code => hold(code, held));
+}
+
+function restoreCode(content, held, relativePath) {
+  let result = content;
+  // Later entries can contain earlier placeholders.
+  for (let i = held.length - 1; i >= 0; i--) {
+    const placeholder = `${HOLD}${i}${HOLD}`;
+    if (!result.includes(placeholder)) console.warn(`Warning: code was dropped from ${relativePath}: ${held[i].slice(0, 80)}`);
+    result = result.replaceAll(placeholder, () => held[i]);
+  }
   return result;
+}
+
+function removeImports(content) {
+  return content.replace(/^import\s+(?:[\w*\s,]*\{[^}]*\}[^\n]*|[^\n]*)(?:\r?\n|$)/gm, '');
 }
 
 function buildImportMap(content) {
@@ -542,22 +587,26 @@ function expandDiagramComponents(content) {
     const innerStart = codeIdx + marker.length;
     const innerEnd = result.indexOf('`}', innerStart);
     if (innerEnd === -1) { pos = tagStart + 8; continue; }
-    const closeIdx = result.indexOf('/>', innerEnd);
-    if (closeIdx === -1) { pos = tagStart + 8; continue; }
+    const tagEnd = result.indexOf('>', innerEnd + 2);
+    if (tagEnd === -1) { pos = tagStart + 8; continue; }
+    // A paired tag (<Diagram code={...}></Diagram>) has no '/>'; searching for one would reach the next tag.
+    const selfClosing = result[tagEnd - 1] === '/';
+    const closeIdx = selfClosing ? tagEnd + 1 : result.indexOf('</Diagram>', tagEnd) + '</Diagram>'.length;
+    if (closeIdx < tagEnd) { pos = tagStart + 8; continue; }
     const mermaidCode = result.slice(innerStart, innerEnd);
-    const attrRegion = result.slice(tagStart, innerStart);
-    const captionMatch = attrRegion.match(/\bcaption=["']([^"']*)["']/);
-    const caption = captionMatch ? `\n\n*${captionMatch[1]}*` : '';
+    const attrRegion = result.slice(tagStart, innerStart) + result.slice(innerEnd + 2, tagEnd);
+    const captionMatch = attrRegion.match(/\bcaption=(?:"([^"]*)"|'([^']*)')/);
+    const caption = captionMatch ? `\n\n*${captionMatch[1] ?? captionMatch[2]}*` : '';
     const replacement = `\n\n\`\`\`mermaid\n${mermaidCode.trim()}\n\`\`\`${caption}\n\n`;
-    result = result.slice(0, tagStart) + replacement + result.slice(closeIdx + 2);
+    result = result.slice(0, tagStart) + replacement + result.slice(closeIdx);
     pos = tagStart + replacement.length;
   }
 
   // Paired image/content variant: <Diagram caption="...">content</Diagram>
   result = result.replace(/<Diagram\b([^>]*)>([\s\S]*?)<\/Diagram>/g, (_, attrs, body) => {
-    const captionMatch = attrs.match(/\bcaption=["']([^"']*)["']/);
+    const captionMatch = attrs.match(/\bcaption=(?:"([^"]*)"|'([^']*)')/);
     const inner = body.trim();
-    return captionMatch ? `\n\n${inner}\n\n*${captionMatch[1]}*\n\n` : `\n\n${inner}\n\n`;
+    return captionMatch ? `\n\n${inner}\n\n*${captionMatch[1] ?? captionMatch[2]}*\n\n` : `\n\n${inner}\n\n`;
   });
 
   return result;
@@ -614,14 +663,20 @@ function expandCodeIncludeComponents(content, importMap, filePath) {
   });
 }
 
-function expandVisualMdxContent(content, iframeSrc) {
+/** Components whose content is code become fenced blocks. */
+function expandCodeContent(content, importMap, filePath) {
   let result = expandCodeComponents(content);
-  result = expandLinkCards(result);
   result = expandOptionsTable(result);
+  result = expandDiagramComponents(result);
+  result = expandCodeIncludeComponents(result, importMap, filePath);
+  return result;
+}
+
+function expandVisualMdxContent(content, iframeSrc) {
+  let result = expandLinkCards(content);
   result = expandBadgeEmbedChecklist(result);
   result = expandToolsAemLiveNote(result);
   result = expandTermComponents(result);
-  result = expandDiagramComponents(result);
   result = expandTabsComponents(result);
   result = expandExternalLinkComponents(result);
   result = expandIFrameComponents(result, iframeSrc);
@@ -682,23 +737,25 @@ function convertLinks(content, filePath) {
   });
 }
 
+/** <Link href="..." text="..." /> → [text](href) */
 function unwrapLinkComponents(content) {
-  return content.replace(/<Link\b[\s\S]*?\/>/g, (match) => {
-    const jsxHref = match.match(/\bhref=\{["']([^"']+)["']\}/);
-    if (jsxHref) return jsxHref[1];
-    const strHref = match.match(/\bhref=["']([^"']+)["']/);
-    if (strHref) return strHref[1];
-    return '';
+  const attribute = (tag, name) => {
+    const match = tag.match(new RegExp(`\\b${name}=\\{?\\s*(?:"([^"]*)"|'([^']*)')`));
+    return (match?.[1] ?? match?.[2] ?? '').trim();
+  };
+  return content.replace(/<Link\b[\s\S]*?\/>/g, tag => {
+    const href = attribute(tag, 'href');
+    const text = attribute(tag, 'text');
+    return href && text ? `[${text}](${href})` : href || text;
   });
-
 }
 
 // --- MDX / HTML cleanup ---
 
 function unwrapAsideBlocks(content) {
   return content.replace(/<Aside([^>]*)>([\s\S]*?)<\/Aside>/g, (match, attrs, body) => {
-    const titleMatch = attrs.match(/title=["']([^"']*)["']/);
-    const title = titleMatch ? titleMatch[1].trim() : '';
+    const titleMatch = attrs.match(/title=(?:"([^"]*)"|'([^']*)')/);
+    const title = titleMatch ? (titleMatch[1] ?? titleMatch[2]).trim() : '';
     const inner = body.trim();
     if (title) {
       return `\n\n> **${title}** ${inner}\n\n`;
@@ -836,16 +893,21 @@ function processFile(filePath, relativePath) {
     const description = extractDescription(content);
     const iframeSrc = extractIframeSrc(content);
     const importMap = buildImportMap(content);
+    const held = [];
 
     let processed = removeFrontmatter(content);
-    processed = removeImports(processed);
+    processed = holdFences(processed, held);
+    processed = expandCodeContent(processed, importMap, filePath);
+    processed = holdFences(processed, held);
     processed = expandVisualMdxContent(processed, iframeSrc);
+    processed = holdInlineCode(processed, held);
+    processed = removeImports(processed);
     processed = expandScreenshotComponents(processed, importMap, filePath);
-    processed = expandCodeIncludeComponents(processed, importMap, filePath);
     processed = unwrapLinkComponents(processed);
     processed = convertLinks(processed, filePath);
     processed = stripMdxArtifacts(processed);
     processed = processed.replace(/\n{3,}/g, '\n\n');
+    processed = restoreCode(processed, held, relativePath);
 
     // For pages whose only content is a Storybook iframe, the description
     // frontmatter field is the only prose — include it explicitly.

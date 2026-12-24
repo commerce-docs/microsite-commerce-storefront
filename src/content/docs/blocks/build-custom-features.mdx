@@ -150,11 +150,15 @@ You have two ways to get data, and each one also decides who shapes the raw Grap
 To find the function to call from `api.js`, check the drop-in's Functions reference page, such as [Product Discovery Functions](/dropins/product-discovery/functions/), after locating the drop-in in the [drop-in list](/dropins/all/introduction/#available-drop-ins):
 
 ```javascript
+// blocks/your-block/your-block.js
 import { search } from '@dropins/storefront-product-discovery/api.js';
+import '../../scripts/initializers/search.js';
 
-const { items } = await search({ phrase: 'hoodie', pageSize: 6 });
+const { items } = await search({ phrase: 'hoodie', pageSize: 6 }, { scope: 'your-block' });
 // items already have a predictable shape: price, images, and attributes normalized
 ```
+
+The `initializers/search.js` import gives the drop-in its GraphQL endpoint. Without it, `search()` fails with a `Missing "url"` error. The `scope` option keeps your search separate from the product list or search results on the same page.
 
 It's the same function the drop-in's own containers use, so you write and maintain no query:
 
@@ -194,6 +198,8 @@ const { data } = await CS_FETCH_GRAPHQL.fetchGraphQl(PRODUCT_COMPARE_QUERY, {
 const products = data?.productSearch?.items?.map((item) => item.productView) ?? [];
 ```
 
+In this example, `skus` is the array of product SKUs to look up.
+
 The trade-off is that you own the raw response shape: results come back nested under `items[].productView`, with prices split across `SimpleProductView` and `ComplexProductView`.
 
 <Aside type="note" title="When composition isn't enough">
@@ -221,6 +227,8 @@ import { PriceRange, Image, provider as UI } from '@dropins/tools/components.js'
 await UI.render(PriceRange, { currency: 'USD', amount })(priceEl);
 await UI.render(Image, { src, alt, params: { width: 400, height: 400 } })(imgEl);
 ```
+
+Call `UI.render()` right away. Storefront blocks use this `provider` without initializing it first. In this example, `priceEl` and `imgEl` are elements in your block, `amount` is a numeric price, and `src` and `alt` describe the image.
 
 Components inherit the storefront's design tokens, so your block matches the rest of the site without you copying styles. They also carry correctness you'd otherwise re-solve, with **accessibility included by design rather than added later:**
 
@@ -325,6 +333,7 @@ To look up the exact products a shopper picked, call `search()` with a `sku` fil
 ```javascript
 // blocks/product-compare/product-compare.js
 import { search } from '@dropins/storefront-product-discovery/api.js';
+import '../../scripts/initializers/search.js';
 
 async function fetchProductsBySkus(skus, searchFilters = []) {
   const result = await search(
@@ -355,7 +364,7 @@ import { h } from '@dropins/tools/preact.js';
 const image = product.images[0];
 await UI.render(Image, {
   src: image.url, alt: image.label || product.name, loading: 'lazy', params: { width: 400, height: 400 },
-})(imgWrap);
+})(imgLink);
 await UI.render(PriceRange, { display: 'from to', minimumAmount, maximumAmount, currency })(priceWrap);
 await UI.render(Button, {
   icon: h(Icon, { source: 'Close' }),
@@ -364,6 +373,8 @@ await UI.render(Button, {
   onClick: () => removeProductColumn(block, product.sku),
 })(removeWrap);
 ```
+
+In this snippet, `product` is one item from `fetchProductsBySkus()`, `block` is the element passed to `decorate()`, and `imgLink`, `priceWrap`, and `removeWrap` are the wrappers from [Build your own markup](#build-your-own-markup). For a product with a price range, read `minimumAmount`, `maximumAmount`, and `currency` from its `priceRange`. For a simple product, which has a `price` instead, pass `amount` to `PriceRange`.
 
 Write your block's own CSS against the same [shared design tokens](/dropins/all/styling/#design-tokens-reference) the SDK components use, such as `--spacing-big` and `--spacing-medium`, so the table and tray appear integrated with the rest of the page.
 
@@ -398,6 +409,8 @@ attributeNames.forEach((name) => {
   tbody.append(row);
 });
 ```
+
+Here, `products` is the array from `fetchProductsBySkus()`, and `tbody` is the comparison table's `<tbody>` element.
 
 If the SKU lookup returns no products, render a short empty-state message instead of an empty table.
 
@@ -451,9 +464,20 @@ provider.render(SearchResults, {
 })($productList);
 ```
 
+`labels`, `$productList`, and `getAddToCartButton` already exist in the storefront's `product-list-page` block. `labels` holds the placeholder text from `fetchPlaceholders()`, and `$productList` is the element that holds the search results.
+
+<Aside type="caution">
+Don't replace the block's existing `SearchResults` call with this shortened example. The existing call also sets the product links, product images, and wishlist button. Instead, define `getCompareButton` inside `decorate()`, after `labels`. Then add `actionsWrapper.appendChild(getCompareButton(ctx.product));` to the existing `ProductActions` slot, before `ctx.replaceWith(actionsWrapper)`.
+</Aside>
+
+The tray block listens for the same event:
+
 ```javascript
 // blocks/product-compare-bar/product-compare-bar.js
 import { events } from '@dropins/tools/event-bus.js';
+
+const MAX_PRODUCTS = 3;
+const products = []; // { sku, img, name } for each product in the tray
 
 events.on('compare/products', ({ sku, img, name } = {}) => {
   if (!sku) return;
@@ -467,12 +491,15 @@ events.on('compare/products', ({ sku, img, name } = {}) => {
 });
 ```
 
-Emitting `compare/products` again for a SKU already in the tray removes it, so the same Compare button can add or remove a product without tracking its own state.
+Each event updates `products`, and the tray's `render()` function redraws the tray. Emitting `compare/products` again for a SKU already in the tray removes it, so the same Compare button can add or remove a product without tracking its own state.
 
 The tray's own Compare button is a link to the comparison page, carrying the collected SKUs in the `?compare=` parameter that the `product-compare` block reads in the next step:
 
 ```javascript
-// blocks/product-compare-bar/product-compare-bar.js — inside render()
+// blocks/product-compare-bar/product-compare-bar.js
+import { Button, provider as UI } from '@dropins/tools/components.js';
+
+// Inside the tray's render() function:
 const skus = products.map((p) => p.sku).join(',');
 await UI.render(Button, {
   children: 'Compare',
@@ -482,7 +509,7 @@ await UI.render(Button, {
 })(compareBtnWrap);
 ```
 
-`comparePage` comes from the tray block's author-configured `page` option.
+`comparePage` comes from the tray block's author-configured `page` option, and `compareBtnWrap` is the element the tray creates for this button.
 
 <Diagram caption="The product-compare-bar tray collecting products a shopper flags for comparison from a product list page">
   ![Apparel product list page with an Adobe pattern hoodie, a Pride at Adobe t-shirt, and an Adobe Life tee flagged for comparison, showing the persistent tray at the bottom of the page with Compare and Clear All buttons](@images/dropins/product-bar-page.png)
@@ -498,16 +525,26 @@ The comparison table's state is the list of SKUs to compare, so it needs no drop
 
 ```javascript
 // blocks/product-compare/product-compare.js
-const skus = (new URLSearchParams(window.location.search).get('compare') ?? '')
-  .split(',')
-  .map((s) => s.trim())
-  .filter(Boolean)
-  .slice(0, MAX_PRODUCTS);
+const MAX_PRODUCTS = 3;
 
-// After adding or removing a product:
-const url = new URL(window.location.href);
-url.searchParams.set('compare', updatedSkus.join(','));
-window.history.replaceState({}, '', url);
+function readSkusFromUrl() {
+  return (new URLSearchParams(window.location.search).get('compare') ?? '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .slice(0, MAX_PRODUCTS);
+}
+
+// Call after adding or removing a product.
+function writeSkusToUrl(skus) {
+  const url = new URL(window.location.href);
+  if (skus.length) {
+    url.searchParams.set('compare', skus.join(','));
+  } else {
+    url.searchParams.delete('compare');
+  }
+  window.history.replaceState({}, '', url);
+}
 ```
 
 Reloading the page, sharing its URL, or bookmarking it now reproduces the same comparison, since every selection lives in the `?compare=` parameter.
@@ -543,7 +580,8 @@ export default async function decorate(block) {
     : [];
 
   const skus = readSkusFromUrl(); // from the ?compare= parameter
-  const products = await fetchProductsBySkus(skus, searchFilters);
+  // search() fails when pageSize is 0, so skip it when no products are selected.
+  const products = skus.length ? await fetchProductsBySkus(skus, searchFilters) : [];
 
   if (!products.length) {
     block.textContent = 'No products to compare.';
@@ -555,7 +593,7 @@ export default async function decorate(block) {
 }
 ```
 
-Because `readBlockConfig()` returns each option as text, `decorate()` first parses `attributes` into a list and `filter` into search clauses before passing them on. The helpers map to the tasks above: `fetchProductsBySkus` fetches data, `renderColumns` renders the product columns, `renderComparisonRows` builds the comparison rows, and `readSkusFromUrl` reads the `?compare=` parameter.
+Because `readBlockConfig()` returns each option as text, `decorate()` first parses `attributes` into a list and `filter` into search clauses before passing them on. The helpers map to the tasks above. `fetchProductsBySkus` and `readSkusFromUrl` are defined in those tasks, and `renderColumns` and `renderComparisonRows` wrap the column and row snippets.
 
 </Task>
 

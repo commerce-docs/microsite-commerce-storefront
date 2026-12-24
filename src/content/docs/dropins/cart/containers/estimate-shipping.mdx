@@ -29,12 +29,20 @@ The `EstimateShipping` container provides the following configuration options:
 
 ## Example configuration
 
-The following example demonstrates how to render the `EstimateShipping` container:
+The following example demonstrates how to render the `EstimateShipping` container in the `EstimateShipping` slot of the `OrderSummary` container:
 
 ```js
-EstimateShipping: (ctx) => {
-  const estimateShippingForm = document.createElement('div');
+provider.render(OrderSummary, {
+  slots: {
+    EstimateShipping: async (ctx) => {
+      const estimateShippingForm = document.createElement('div');
 
-provider.render(EstimateShipping, {
-    showDefaultEstimatedShippingCost: true,
-})('#estimate-shipping');
+      await provider.render(EstimateShipping, {
+        showDefaultEstimatedShippingCost: true,
+      })(estimateShippingForm);
+
+      ctx.replaceWith(estimateShippingForm);
+    },
+  },
+})(document.querySelector('.cart__order-summary'));
+```
