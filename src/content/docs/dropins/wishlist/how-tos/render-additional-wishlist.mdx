@@ -28,6 +28,8 @@ You should be familiar with:
 - [Wishlist events](/dropins/wishlist/events/#wishlistdata-emits-and-listens) — the scoped `wishlist/data` event
 - [Wishlist container](/dropins/wishlist/containers/wishlist/) — the `wishlistId` and `scope` props
 
+Signed-in shoppers can have an additional list only when multiple wishlists are enabled for the store. This setting is available in Adobe Commerce only. In the Commerce Admin, go to **Stores** > **Settings** > **Configuration** > **Customers** > **Wish List**, and set **Enable Multiple Wish Lists** to **Yes**. Without it, `createWishlist` fails with the error *The multiple wishlist configuration is currently disabled.* For more information, see <Link href="https://experienceleague.adobe.com/en/docs/commerce-admin/config/customers/wishlist" text="Wish List configuration" />.
+
 This how-to shows the general approach. The snippets are a reference, not a drop-in-complete integration.
 
 ## The pattern
@@ -113,11 +115,20 @@ Pass the resolved `wishlistId` to `addProductsToWishlist` to target this list in
 
 ```js
 await WishlistApi.addProductsToWishlist(
-  [{ sku: item.sku, quantity: item.quantity || 1 }],
+  [{
+    // For a configurable product, send the parent SKU with the selected options
+    sku: item.topLevelSku ?? item.sku,
+    quantity: item.quantity || 1,
+    optionsUIDs: item.selectedOptionsUIDs
+      ? Object.values(item.selectedOptionsUIDs)
+      : undefined,
+  }],
   listId,
 );
 await Cart.updateProductsFromCart([{ uid: item.uid, quantity: 0 }]);
 ```
+
+Don't send `item.sku` alone. For a configurable product, it's the child SKU. A signed-in shopper's wishlist can ignore a child SKU without an error, and the next line would then remove the item from the cart.
 
 <Aside type="note">
 A targeted add to an authenticated list does not emit on the active channel, so no `wishlist/alert` toast fires automatically. Re-render the section (or show your own confirmation) after the add. For a guest list, pass `{ scope }` as the third argument if you want the updated list broadcast on your channel.
