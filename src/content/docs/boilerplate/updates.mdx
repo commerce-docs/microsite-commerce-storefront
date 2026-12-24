@@ -23,7 +23,7 @@ Upgrade your Adobe Commerce Storefront to get the latest features, security upda
 <Aside type="note" title="Two distinct update paths">
 You can keep your storefront current in two ways:
 
-- **Updating drop-in npm packages** (`@dropins/*`, `@adobe/*`) — This is the primary update path for every Commerce boilerplate storefront. Drop-in packages follow semantic versioning: minor and patch releases stay non-breaking by contract. Run `npm outdated` to see available updates, or enable the `update-dropins.yml` GitHub Actions workflow included in the boilerplate to receive automatic weekly pull requests when newer stable versions are available.
+- **Updating drop-in npm packages** (`@dropins/*`, `@adobe/*`) — This is the primary update path for every Commerce boilerplate storefront. Drop-in packages follow semantic versioning: minor and patch releases stay non-breaking by contract. Run `npm outdated` to see available updates, or enable the `update-dependencies.yaml` GitHub Actions workflow included in the boilerplate to receive automatic weekly pull requests when newer stable versions are available.
 
 - **Merging the upstream Commerce boilerplate into your repository** — This path is optional and advanced. Most teams start from a new GitHub repository generated from the Commerce boilerplate template, then clone that repository locally. You are under no obligation to pull upstream boilerplate changes into your project. Merging upstream can bring in new integration patterns or bug fixes, but expect manual conflict resolution and a careful review of your customizations. Reserve this path when a specific upstream improvement is worth the effort.
 
@@ -68,7 +68,7 @@ If your project serves business buyers, install and upgrade these business-to-bu
 - `@dropins/storefront-quick-order`
 - `@dropins/storefront-requisition-list`
 
-The `*` in `npm list @dropins/storefront-*` and `npm update @dropins/storefront-*` is a wildcard: npm matches every installed package whose name starts with `@dropins/storefront-`, including these B2B packages when they are in your project. For what each drop-in does and how to connect it in your storefront, see [B2B Drop-Ins](/dropins-b2b/).
+The `npm outdated` command checks every package in your project, including these B2B packages when you use them. For what each drop-in does and how to connect it in your storefront, see [B2B Drop-Ins](/dropins-b2b/).
 
 On Adobe Commerce as a Cloud Service or Adobe Commerce Optimizer, Adobe manages Storefront Compatibility packages on Commerce for you, so upgrades on this page are mainly npm packages and boilerplate changes—not a separate compatibility install checklist.
 
@@ -128,25 +128,24 @@ Most Commerce logic lives in npm packages, so this approach handles upgrades wit
 
    Most of your Commerce functionality improvements come through these package updates:
 
-   Check your current versions:
+   Check which packages have a different version available:
 
    ```bash
-   npm list @dropins/storefront-*
+   npm outdated
    ```
 
-   Update individual components:
+   Compare the **Current** and **Latest** columns for each `@dropins` package:
+
+   - **Latest is higher:** An update is available. If the first number changes, check the [release notes](/releases/) for breaking changes before you update.
+   - **Latest is lower:** Skip the package. Your storefront already has a newer version, and installing `@latest` would downgrade it.
+
+   Install the updates you want. You can list several packages in one command:
 
    ```bash
-   npm install @dropins/storefront-cart@latest
-   npm install @dropins/storefront-checkout@latest
-   # Repeat for other components as needed
+   npm install @dropins/storefront-cart@latest @dropins/storefront-pdp@latest
    ```
 
-   Or update all drop-in components at once:
-
-   ```bash
-   npm update @dropins/storefront-*
-   ```
+   Don't use `npm update` for this step. The storefront pins exact package versions, so `npm update` doesn't change them.
 
    Then copy the updated drop-ins into `scripts/__dropins__`, where the browser loads them. Without this step, your storefront keeps using the old versions:
 
