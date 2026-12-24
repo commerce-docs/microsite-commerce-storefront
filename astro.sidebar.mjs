@@ -574,6 +574,13 @@ export function generateSidebar() {
           items: [
             { label: 'Browse All', link: '/how-tos/#how-tos-for-developers' },
             {
+              label: 'Blocks and drop-ins',
+              collapsed: true,
+              items: [
+                { label: 'Use a drop-in container in a commerce block', link: '/how-tos/use-container-in-block/' },
+              ],
+            },
+            {
               label: 'Product and category pages',
               collapsed: true,
               items: [
